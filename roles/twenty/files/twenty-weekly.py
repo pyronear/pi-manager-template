@@ -57,7 +57,7 @@ end = today + timedelta(days=HORIZON)
 L = [f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours.", ""]
 
 # --- Subventions
-grants = [g for g in records("grants") if g.get("stage") not in ("REFUSEE", "TERMINEE")]
+grants = [g for g in records("grants") if g.get("stage") not in ("REFUSEE", "TERMINEE", "ABANDONNEE")]
 stage = labels("grant", "stage")
 items = []
 for g in grants:
@@ -73,7 +73,7 @@ if items:
         L.append(f"- **{fr(x)}** — {what}{late} : {g['name']} ({meta})")
 else:
     L.append("- Rien dans les 14 prochains jours.")
-todo = [g for g in grants if g.get("stage") in (None, "A_ETUDIER", "A_CANDIDATER") and not d(g.get("deadline"))]
+todo = [g for g in grants if g.get("stage") in (None, "A_ETUDIER", "EN_LECTURE", "A_CANDIDATER") and not d(g.get("deadline"))]
 if todo:
     L.append(f"- {len(todo)} subvention(s) à étudier ou sans statut, sans deadline : " + ", ".join(g["name"][:40] for g in todo))
 L.append("")
