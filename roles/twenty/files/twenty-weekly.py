@@ -1,4 +1,4 @@
-"""Monday weekly: grant deadlines, organisations to follow up, deployment deals. Posts the report as a Twenty note.
+"""Monday weekly: grant deadlines, organisations to follow up, deployment deals, payments, contract renewals. Posts the report as a Twenty note.
 Usage: python3 weekly_report.py [--dry-run]
 Config: TWENTY_URL and TWENTY_API_KEY env vars, else a .twenty-login file next to this script.
 """
@@ -13,6 +13,8 @@ else:
     cfg = dict(l.split("=", 1) for l in (HERE / ".twenty-login").read_text().split() if "=" in l)
 HORIZON = 14  # days ahead for deadlines / milestones
 RELANCE_AFTER = 60  # days without contact before a "Relancer <SDIS>" task is created
+RENEW_BEFORE = 183  # days before a deal's contract end to start the renewal alert and task
+UNPAID_AFTER = 30  # days after the invoice before an unpaid deal is flagged
 DEFAULT_OWNER = lambda members: next(iter(members))  # owner when the leader is not a workspace member
 # days without contact before an organisation shows up as "à relancer", per CRM status (missing = never listed)
 STALE_AFTER = {"A_CONTACTER": 14, "A_RELANCER": 14, "O_1ER_CONTACT": 30, "O_1ER_RDV": 30, "EN_DISCUSSION": 30,
@@ -102,7 +104,8 @@ if never:
 L.append("")
 
 # --- Déploiements
-deals = [o for o in records("opportunities") if o.get("stage") != "EN_SERVICE"]
+all_deals = records("opportunities")
+deals = [o for o in all_deals if o.get("stage") != "EN_SERVICE"]
 dstage = labels("opportunity", "stage")
 L.append("## 📡 Déploiements en cours")
 for o in sorted(deals, key=lambda o: o.get("closeDate") or "9999"):
@@ -112,6 +115,30 @@ for o in sorted(deals, key=lambda o: o.get("closeDate") or "9999"):
 if not deals:
     L.append("- Aucun deal en cours.")
 
+L.append("")
+
+# --- Paiements : deals facturés pas encore payés, deals en service pas encore facturés
+L.append("## 💶 Paiements")
+pay = []
+for o in all_deals:
+    inv = d(o.get("invoicedAt"))
+    if o.get("paymentStatus") == "FACTURE":
+        days = (today - inv).days if inv else None
+        late = " ⚠️ impayé" if days is not None and days > UNPAID_AFTER else ""
+        pay.append(f"- {o['name']} — facturé le {fr(inv)}" + (f", il y a {days} j" if days is not None else "") + f"{late} {eur(o.get('amount'))}".rstrip())
+    elif o.get("stage") == "EN_SERVICE" and o.get("paymentStatus") != "PAYE":
+        pay.append(f"- {o['name']} — en service, pas encore facturé {eur(o.get('amount'))}".rstrip())
+L += pay or ["- Rien en attente de paiement."]
+L.append("")
+
+# --- Renouvellements : contrats qui se terminent dans moins de RENEW_BEFORE jours
+renew = sorted(((d(o.get("contractEndDate")), o) for o in all_deals
+                if d(o.get("contractEndDate")) and d(o.get("contractEndDate")) <= today + timedelta(days=RENEW_BEFORE)), key=lambda t: t[0])
+L.append("## 🔁 Contrats à renouveler (6 mois)")
+for x, o in renew:
+    L.append(f"- **{x.strftime('%d/%m/%Y')}** — {o['name']}" + (" ⚠️ terminé" if x < today else f" (dans {(x - today).days} j)"))
+if not renew:
+    L.append("- Aucun contrat ne se termine dans les 6 prochains mois.")
 L.append("")
 
 # --- Relances automatiques : une tâche par SDIS en cours sans contact depuis RELANCE_AFTER jours
@@ -135,6 +162,21 @@ for c in companies:
                            "bodyV2": {"markdown": f"Pas de contact depuis le {fr(last)} ({(today - last).days} jours)."}})
         tid = next(iter(t["data"].values()))["id"]
         call("taskTargets", {"taskId": tid, "targetCompanyId": c["id"]})
+# one renewal task per contract end date (title carries the date, so a renewed contract gets a new task next cycle)
+all_titles = {t.get("title") for t in tasks}
+leaders = {c["id"]: c.get("leader") or "" for c in companies}
+for x, o in renew:
+    title = f"Renouveler le contrat {o['name']} (fin {x.strftime('%d/%m/%Y')})"
+    if title in all_titles:
+        continue
+    owner = by_name.get(leaders.get(o.get("companyId"), "").split(",")[0].strip().lower(), DEFAULT_OWNER(members))
+    created.append((title, members.get(owner, "?")))
+    if "--dry-run" in sys.argv:
+        continue
+    t = call("tasks", {"title": title, "status": "TODO", "dueAt": today.isoformat() + "T08:00:00.000Z", "assigneeId": owner,
+                       "bodyV2": {"markdown": f"Le contrat se termine le {x.strftime('%d/%m/%Y')} : préparer le renouvellement."}})
+    tid = next(iter(t["data"].values()))["id"]
+    call("taskTargets", {"taskId": tid, "targetOpportunityId": o["id"]})
 if created:
     L.append("## 🔔 Relances créées automatiquement")
     L += [f"- {title} ({who})" for title, who in created]
