@@ -21,8 +21,8 @@ STALE_AFTER = {"A_CONTACTER": 14, "A_RELANCER": 14, "O_1ER_CONTACT": 30, "O_1ER_
                "RECHERCHE_POINTS_HAUTS": 30, "CONTRACTUALISATION": 21, "EN_TEST": 30, "DEPLOIEMENT": 30, "MIS_EN_PLACE": 90}
 
 
-def call(path, body=None):
-    r = urllib.request.Request(cfg["TWENTY_URL"] + "/rest/" + path, data=json.dumps(body).encode() if body else None,
+def call(path, body=None, method=None):
+    r = urllib.request.Request(cfg["TWENTY_URL"] + "/rest/" + path, data=json.dumps(body).encode() if body else None, method=method,
                                headers={"Authorization": "Bearer " + cfg["TWENTY_API_KEY"], "Content-Type": "application/json"})
     return json.loads(urllib.request.urlopen(r).read())
 
@@ -56,7 +56,8 @@ def eur(c):
 
 today = date.today()
 end = today + timedelta(days=HORIZON)
-L = [f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours.", ""]
+DASHBOARD = cfg["TWENTY_URL"] + "/object/dashboard/e1735863-5f9c-4aa7-a152-0bac8924d777"
+L = [f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours. Vue en direct : [À faire bientôt]({DASHBOARD})", ""]
 
 # --- Subventions
 grants = [g for g in records("grants") if g.get("stage") not in ("REFUSEE", "TERMINEE", "ABANDONNEE")]
@@ -93,6 +94,16 @@ for c in companies:
         never.append(c)
     elif (today - last).days > limit:
         stale.append(((today - last).days, c))
+# default next action for followed partners: a dated "Relancer (auto)" the team overwrites with a real next step
+AUTO = "Relancer (auto)"
+for c in companies:
+    limit = STALE_AFTER.get(c.get("crmStatus"))
+    if not c.get("isCrm") or limit is None or (c.get("nextAction") or AUTO) != AUTO:
+        continue
+    last = d(c.get("lastContactAt"))
+    due = (last + timedelta(days=limit) if last else today).isoformat()
+    if (c.get("nextActionAt") or "")[:10] != due and "--dry-run" not in sys.argv:
+        call(f"companies/{c['id']}", {"nextAction": AUTO, "nextActionAt": due}, "PATCH")
 L.append("## 📞 À relancer")
 for days, c in sorted(stale, key=lambda t: -t[0]):
     meta = ", ".join(v for v in [crm.get(c.get("crmStatus")), c.get("leader")] if v)
