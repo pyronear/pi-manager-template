@@ -1,8 +1,8 @@
-"""Monday weekly: grant deadlines, organisations to follow up, deployment deals, payments, contract renewals. Posts the report as a Twenty note.
+"""Monday weekly: grant deadlines, organisations to follow up, deployment deals, payments, contract renewals, contact clean-up. Posts the report as a Twenty note.
 Usage: python3 weekly_report.py [--dry-run]
 Config: TWENTY_URL and TWENTY_API_KEY env vars, else a .twenty-login file next to this script.
 """
-import json, os, sys, urllib.request
+import json, os, re, sys, unicodedata, urllib.request
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -208,6 +208,80 @@ if done:
     L.append(f"- Faites cette semaine ({len(done)}) : " + ", ".join(f"{t.get('title') or '(sans titre)'} ({who(t)})" for t in done))
 if not (late or soon or done):
     L.append("- Aucune tâche en retard, à venir ou faite cette semaine.")
+
+L.append("")
+
+# --- Contacts : remet les noms "NOM Prénom" de la synchro mail à l'endroit, rattache par domaine, liste les doublons probables
+def n(s):
+    return unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower().strip()
+
+
+def nkey(s):
+    return re.sub(r"[^a-z0-9]", "", n(s))
+
+
+def domain(c):
+    return re.sub(r"^https?://", "", n((c.get("domainName") or {}).get("primaryLinkUrl"))).split("/")[0].removeprefix("www.")
+
+
+ROLE = re.compile(r"foundation|direction|exposants|challenge|readiness|marches|mecenat|centralvert|contact|^s26$|^sp$|sales|copernic|gestion")
+
+
+def fixed_name(first, last, mail):
+    """'NOM', 'Prénom ...' -> ('Prénom', 'NOM'); None when the name looks right or is a shared mailbox."""
+    if not (first.isupper() and len(nkey(first)) >= 3 and nkey(last)) or ROLE.search(mail.split("@")[0]):
+        return None
+    local = nkey(mail.split("@")[0])
+    if last.isupper() and local and (local.startswith(nkey(first)) or local.startswith(nkey(first)[0] + nkey(last))):
+        return (first.title(), last)  # "RENZO ZANCA" with renzo.zanca@: already first-last
+    given = re.split(r"\s+-\s+|\s+", last.strip())[0]  # drop service suffixes: "FREDERIC - SIC"
+    return (given.title() if given.isupper() else given, first)
+
+
+assert fixed_name("COMELERA", "Simon", "simon.comelera@axa.com") == ("Simon", "COMELERA")
+assert fixed_name("PETERMANN", "FREDERIC - SIC", "frederic.petermann@sdis07.fr") == ("Frederic", "PETERMANN")
+assert fixed_name("RENZO", "ZANCA", "renzo.zanca@ug.uchile.cl") == ("Renzo", "ZANCA")
+assert fixed_name("JF", "Dechamp", "") is None and fixed_name("Jean", "Dupont", "jean.dupont@x.fr") is None
+
+people = records("people")
+by_dom = {}
+for c in companies:
+    if domain(c):
+        by_dom.setdefault(domain(c), []).append(c)
+renamed = linked = 0
+for p in people:
+    first, last = p["name"]["firstName"] or "", p["name"]["lastName"] or ""
+    mail = n((p.get("emails") or {}).get("primaryEmail"))
+    patch = {}
+    if fn := fixed_name(first, last, mail):
+        patch["name"] = {"firstName": fn[0], "lastName": fn[1]}
+        renamed += 1
+    if not p.get("companyId") and "@" in mail and len(by_dom.get(mail.split("@")[1], [])) == 1:
+        patch["companyId"] = by_dom[mail.split("@")[1]][0]["id"]
+        linked += 1
+    if patch and "--dry-run" not in sys.argv:
+        call(f"people/{p['id']}", patch, "PATCH")
+        p["name"] = patch.get("name", p["name"])
+# probable duplicates, never merged automatically: same domain, same name, or "Sdis95" next to "SDIS 95 - Val d'Oise"
+dup_cos = {}
+for c in companies:
+    stem = nkey(domain(c).split(".")[0]) if domain(c) else ""
+    for b in companies:
+        if b["id"] < c["id"] and (domain(b) and domain(b) == domain(c) or nkey(b["name"]) == nkey(c["name"])
+                                  or (len(stem) >= 5 and re.search(r"\d", stem) and nkey(b["name"]).startswith(stem))):
+            dup_cos[(b["id"], c["id"])] = f"{b['name'].strip()} / {c['name'].strip()}"
+dup_ppl = {}
+for p in people:
+    f, l, mail = nkey(p["name"]["firstName"]), nkey(p["name"]["lastName"]), n((p.get("emails") or {}).get("primaryEmail"))
+    if len(f) >= 2 and len(l) >= 2 and not ROLE.search(mail.split("@")[0]):
+        dup_ppl.setdefault(f + "|" + l, []).append(p)
+dup_ppl = [f"{ps[0]['name']['firstName']} {ps[0]['name']['lastName']} ({len(ps)})" for ps in dup_ppl.values() if len(ps) > 1]
+L.append("## 🧹 Contacts")
+L.append(f"- Corrigés automatiquement : {renamed} nom(s) remis dans l'ordre, {linked} contact(s) rattaché(s) à leur entreprise.")
+if dup_cos or dup_ppl:
+    L.append("- À vérifier puis fusionner à la main (sélectionner les fiches → Merge) :")
+    L += [f"  - Entreprises : {v}" for v in dup_cos.values()] + [f"  - Personnes : {v}" for v in dup_ppl]
+L.append("")
 
 title = f"Weekly du {today.strftime('%d/%m/%Y')}"
 md = "\n".join(L)
