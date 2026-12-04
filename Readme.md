@@ -18,7 +18,7 @@ The services this repo deploys, and where their code lives:
 |---|---|---|
 | **Engine** | Runs on each Raspberry Pi. Analyzes the camera streams, detects smoke and pushes alerts to the alert API. Ships with `pyro-camera-api`, a local API to control the cameras. | [pyro-engine](https://github.com/pyronear/pyro-engine) |
 | **Alert API** | Central FastAPI + PostgreSQL service. Stores organizations, cameras, detections and alerts; engines authenticate against it to post detections. | [pyro-api](https://github.com/pyronear/pyro-api) |
-| **Platform** | React web app used to monitor and acknowledge alerts (docker image `pyronear/pyro-platform-react`). | [new-pyro-platform](https://github.com/pyronear/new-pyro-platform) |
+| **Platform** | React web app used to monitor and acknowledge alerts (docker image `pyronear/pyro-platform-react`). | [pyro-platform](https://github.com/pyronear/pyro-platform) |
 | **MediaMTX** | Media server relaying the live camera streams; each engine registers a stream path so streams are viewable from the platform. | [bluenviron/mediamtx](https://github.com/bluenviron/mediamtx) (config managed here) |
 | **OpenVPN** | VPN server; every engine and API server gets a client, so the whole fleet is reachable remotely over the VPN. | [ansible-role-openvpn](https://github.com/pyronear/ansible-role-openvpn) |
 | **Traefik** | Reverse proxy and TLS termination in front of the services on the combined server. | role in this repo |
@@ -154,7 +154,7 @@ point the target host at that tag and redeploy:
 ```bash
 make build-push COMPONENT=api      BRANCH=<branch>   # pyro-api          -> pyronear/alert-api:<tag> (amd64)
 make build-push COMPONENT=engine   BRANCH=<branch>   # pyro-engine       -> pyro-engine + pyro-camera-api + pyro-temporal-api :<tag> (arm64)
-make build-push COMPONENT=platform BRANCH=<branch>   # new-pyro-platform -> pyronear/pyro-platform-react:<tag> (amd64)
+make build-push COMPONENT=platform BRANCH=<branch>   # pyro-platform -> pyronear/pyro-platform-react:<tag> (amd64)
 ```
 
 The tag is the branch name without its type prefix, sanitized for docker
