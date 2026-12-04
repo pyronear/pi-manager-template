@@ -16,7 +16,7 @@ usage() {
     echo "Usage: $0 <api|engine|platform> <branch>" >&2
     echo "  api       pyronear/pyro-api          -> pyronear/alert-api:<branch> (linux/amd64)" >&2
     echo "  engine    pyronear/pyro-engine       -> pyronear/pyro-engine:<branch> + pyronear/pyro-camera-api:<branch> + pyronear/pyro-temporal-api:<branch> (linux/arm64)" >&2
-    echo "  platform  pyronear/new-pyro-platform -> pyronear/pyro-platform-react:<branch> (linux/amd64)" >&2
+    echo "  platform  pyronear/pyro-platform -> pyronear/pyro-platform-react:<branch> (linux/amd64)" >&2
     exit 1
 }
 
@@ -42,7 +42,7 @@ docker buildx version >/dev/null 2>&1 || { echo "ERROR: docker buildx is not ava
 case "$COMPONENT" in
     api)      GITHUB_REPO=pyro-api ;;
     engine)   GITHUB_REPO=pyro-engine ;;
-    platform) GITHUB_REPO=new-pyro-platform ;;
+    platform) GITHUB_REPO=pyro-platform ;;
     *) usage ;;
 esac
 
