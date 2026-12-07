@@ -87,6 +87,16 @@
   with_items: "{{ twenty_schemas.stdout_lines }}"
   changed_when: false
 
+# Emails and calendar events arrive through the sync workers, not through a table we can hook cheaply
+- name: Refresh last-contact dates from emails and meetings every hour
+  ansible.builtin.cron:
+    name: "twenty last contact {{ item }}"
+    minute: "17"
+    job: >-
+      cd {{ twenty_working_dir }} && docker compose exec -T db psql -U postgres -d default -qtA
+      -c 'select "{{ item }}".refresh_last_contact()' 2>&1 | logger -t twenty-last-contact
+  with_items: "{{ twenty_schemas.stdout_lines }}"
+
 - name: Schedule the nightly backup
   ansible.builtin.cron:
     name: twenty backup
