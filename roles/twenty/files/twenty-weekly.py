@@ -13,6 +13,7 @@ else:
     cfg = dict(l.split("=", 1) for l in (HERE / ".twenty-login").read_text().split() if "=" in l)
 HORIZON = 14  # days ahead for deadlines / milestones
 RELANCE_AFTER = 60  # days without contact before a "Relancer <SDIS>" task is created
+DORMANT_AFTER = 365  # days without contact after which an organisation is left out of the follow-ups (list and tasks)
 RENEW_BEFORE = 183  # days before a deal's contract end to start the renewal alert and task
 UNPAID_AFTER = 30  # days after the invoice before an unpaid deal is flagged
 DEFAULT_OWNER = lambda members: next(iter(members))  # owner when the leader is not a workspace member
@@ -83,7 +84,7 @@ L.append("")
 
 # --- Relances CRM
 crm = labels("company", "crmStatus")
-stale, never = [], []
+stale, never, dormant = [], [], []
 companies = records("companies")
 for c in companies:
     limit = STALE_AFTER.get(c.get("crmStatus"))
@@ -92,6 +93,8 @@ for c in companies:
     last = d(c.get("lastContactAt"))
     if last is None:
         never.append(c)
+    elif (today - last).days > DORMANT_AFTER:
+        dormant.append(c)
     elif (today - last).days > limit:
         stale.append(((today - last).days, c))
 # default next action for followed partners: a dated "Relancer (auto)" the team overwrites with a real next step
@@ -112,6 +115,8 @@ if not stale:
     L.append("- Personne en retard de relance 🎉")
 if never:
     L.append(f"- Sans aucune date de contact ({len(never)}) : " + ", ".join(c["name"].strip() for c in never))
+if dormant:
+    L.append(f"- Ignorés, sans contact depuis plus d'un an ({len(dormant)}) : " + ", ".join(c["name"].strip() for c in dormant))
 L.append("")
 
 # --- Déploiements
@@ -161,7 +166,7 @@ created = []
 for c in companies:
     last = d(c.get("lastContactAt"))
     if (c.get("isCrm") and c.get("orgType") == "SDIS" and c.get("crmStatus") not in (None, "NOGO", "MIS_EN_PLACE")
-            and last and (today - last).days > RELANCE_AFTER):
+            and last and RELANCE_AFTER < (today - last).days <= DORMANT_AFTER):
         title = f"Relancer {c['name'].strip()}"
         if title in open_titles:
             continue
