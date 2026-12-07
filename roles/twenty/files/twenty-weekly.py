@@ -119,17 +119,17 @@ if dormant:
     L.append(f"- Ignorés, sans contact depuis plus d'un an ({len(dormant)}) : " + ", ".join(c["name"].strip() for c in dormant))
 L.append("")
 
-# --- Déploiements
+# --- Projets
 all_deals = records("opportunities")
 deals = [o for o in all_deals if o.get("stage") != "EN_SERVICE"]
 dstage = labels("opportunity", "stage")
-L.append("## 📡 Déploiements en cours")
+L.append("## 📡 Projets en cours")
 for o in sorted(deals, key=lambda o: o.get("closeDate") or "9999"):
     prog = f"{o.get('stationsLive') or 0}/{o['stationsPlanned']} stations" if o.get("stationsPlanned") else ""
     meta = ", ".join(v for v in [dstage.get(o.get("stage")), prog, ("cible " + fr(d(o.get("closeDate")))) if o.get("closeDate") else ""] if v)
     L.append(f"- {o['name']} ({meta})")
 if not deals:
-    L.append("- Aucun deal en cours.")
+    L.append("- Aucun projet en cours.")
 
 L.append("")
 
