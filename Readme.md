@@ -166,7 +166,8 @@ The restore refuses to overwrite a database that already holds a workspace
 unless `FORCE=1`. Restores only work into the Twenty version that made the
 backup (`twenty_version`), and `twenty_encryption_key` must be the original one.
 To move to a new VM: deploy it with `install-crm-server`, then
-`restore-crm-server BACKUP=latest`.
+`restore-crm-server BACKUP=latest`, then `install-crm-server` again: the
+hourly last-contact jobs are only scheduled for workspaces that already exist.
 
 ### Deploy and test a branch on preprod
 

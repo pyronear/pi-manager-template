@@ -1,5 +1,5 @@
 """Monday weekly: grant deadlines, organisations to follow up, deployment deals, payments, contract renewals, contact clean-up. Posts the report as a Twenty note.
-Usage: python3 weekly_report.py [--dry-run]
+Usage: python3 twenty-weekly.py [--dry-run]
 Config: TWENTY_URL and TWENTY_API_KEY env vars, else a .twenty-login file next to this script.
 """
 import json, os, re, sys, unicodedata, urllib.request
@@ -200,7 +200,6 @@ if created:
     tasks = records("tasks")
 
 # --- Tâches
-tasks = tasks
 who = lambda t: members.get(t.get("assigneeId"), "non assignée")
 late = [t for t in tasks if t.get("status") != "DONE" and d(t.get("dueAt")) and d(t.get("dueAt")) < today]
 soon = [t for t in tasks if t.get("status") != "DONE" and d(t.get("dueAt")) and today <= d(t.get("dueAt")) <= today + timedelta(days=7)]
@@ -237,8 +236,8 @@ def fixed_name(first, last, mail):
     if not (first.isupper() and len(nkey(first)) >= 3 and nkey(last)) or ROLE.search(mail.split("@")[0]):
         return None
     local = nkey(mail.split("@")[0])
-    if last.isupper() and local and (local.startswith(nkey(first)) or local.startswith(nkey(first)[0] + nkey(last))):
-        return (first.title(), last)  # "RENZO ZANCA" with renzo.zanca@: already first-last
+    if local and (local.startswith(nkey(first) + nkey(last)[:1]) or local.startswith(nkey(first)[0] + nkey(last))):
+        return (first.title(), last)  # "RENZO ZANCA" / "JEAN Dupont" with renzo.zanca@: already first-last
     given = re.split(r"\s+-\s+|\s+", last.strip())[0]  # drop service suffixes: "FREDERIC - SIC"
     return (given.title() if given.isupper() else given, first)
 
@@ -246,6 +245,8 @@ def fixed_name(first, last, mail):
 assert fixed_name("COMELERA", "Simon", "simon.comelera@axa.com") == ("Simon", "COMELERA")
 assert fixed_name("PETERMANN", "FREDERIC - SIC", "frederic.petermann@sdis07.fr") == ("Frederic", "PETERMANN")
 assert fixed_name("RENZO", "ZANCA", "renzo.zanca@ug.uchile.cl") == ("Renzo", "ZANCA")
+assert fixed_name("JEAN", "Dupont", "jean.dupont@example.org") == ("Jean", "Dupont")
+assert fixed_name("DUPONT", "Jean", "dupont@example.org") == ("Jean", "DUPONT")
 assert fixed_name("JF", "Dechamp", "") is None and fixed_name("Jean", "Dupont", "jean.dupont@x.fr") is None
 
 people = records("people")
