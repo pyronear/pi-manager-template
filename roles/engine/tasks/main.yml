@@ -124,11 +124,14 @@
 
 # The engine never creates the frames folder itself, so an unplugged key cannot fill the SD card.
 # Create it here, only when the key is really mounted.
+# With x-systemd.automount, /mnt/usb is an autofs mount even without the key: touch it to trigger the
+# automount, then look for a real filesystem on it.
 - name: Check whether the USB key is mounted on /mnt/usb
-  ansible.builtin.command: findmnt -rn /mnt/usb
+  ansible.builtin.shell: ls /mnt/usb > /dev/null 2>&1; findmnt -rn -t noautofs /mnt/usb
   register: usb_mount
   changed_when: false
   failed_when: false
+  check_mode: false
   when: frames_storage | default('usb') == 'usb'
 
 - name: Create the frames folder on the USB key
