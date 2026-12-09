@@ -22,7 +22,7 @@ usage() {
     echo "Usage: [PLATFORMS=<platform>[,<platform>]] $0 <api|engine|platform> <branch>" >&2
     echo "  api       pyronear/pyro-api          -> pyronear/alert-api:<branch> (linux/amd64)" >&2
     echo "  engine    pyronear/pyro-engine       -> pyronear/pyro-engine:<branch> + pyronear/pyro-camera-api:<branch> + pyronear/pyro-temporal-api:<branch> (linux/amd64,linux/arm64)" >&2
-    echo "  platform  pyronear/new-pyro-platform -> pyronear/pyro-platform-react:<branch> (linux/amd64)" >&2
+    echo "  platform  pyronear/pyro-platform -> pyronear/pyro-platform-react:<branch> (linux/amd64)" >&2
     echo "  PLATFORMS overrides the platform(s) above, e.g. PLATFORMS=linux/arm64" >&2
     exit 1
 }
@@ -51,7 +51,7 @@ case "$COMPONENT" in
     # Both by default, like the pyro-engine CI: engines run on Raspberry Pis (arm64)
     # and on x86 servers; docker pulls the image matching the host from one tag.
     engine)   GITHUB_REPO=pyro-engine;       DEFAULT_PLATFORMS=linux/amd64,linux/arm64 ;;
-    platform) GITHUB_REPO=new-pyro-platform; DEFAULT_PLATFORMS=linux/amd64 ;;
+    platform) GITHUB_REPO=pyro-platform;     DEFAULT_PLATFORMS=linux/amd64 ;;
     *) usage ;;
 esac
 PLATFORMS=${PLATFORMS:-$DEFAULT_PLATFORMS}
