@@ -9,3 +9,7 @@ temporal_enabled: true
 # PR 491). Off by default. `pyro_engine_git_ref` must point to a version whose
 # docker-compose.yml passes CROP_REFINE to the engine, older ones ignore it.
 crop_refine: false
+
+# Send a native resolution crop of each box with the alerts (pyro-engine PR
+# 500, needs pyro-api PR 749). Off by default; same git_ref caveat as above.
+native_crops: false
