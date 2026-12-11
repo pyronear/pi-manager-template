@@ -188,35 +188,38 @@ projects = L[p_start:]
 del L[p_start:]
 L[2:2] = projects
 
-# --- Paiements : versements attendus (tranches de subvention, factures), en retard d'abord, puis reçus de la semaine
-L += section("## 💶 Paiements attendus", "payments", "Tous les paiements en attente")
+# --- Paiements : une section par entité, avec ce qui est attendu (en retard signalé) et ce qui est reçu cette année
 payments = records("payments")
 dkind = labels("payment", "kind")
-pending = sorted((p for p in payments if p.get("status") != "RECU"), key=lambda p: p.get("expectedAt") or "9999")
-for p in pending:
-    exp, req = d(p.get("expectedAt")), d(p.get("requestedAt"))
-    late = p.get("status") == "EN_RETARD" or (exp and exp < today) or (req and (today - req).days > UNPAID_AFTER)
-    when = ", ".join(x for x in [f"prévu le {fr(exp)}" if exp else "sans date prévue",
-                                 f"demandé le {fr(req)}" if req else ""] if x)
-    L.append(f"- {'⚠️ ' if late else ''}{link('payment', p)} — {eur(p.get('amount')) or 'montant ?'}"
-             f" ({dkind.get(p.get('kind'), '?')}, {ENTITIES.get(p.get('entity'), '?')}, {when})")
-if pending:
-    totals = {}
+
+
+def total(ps):
+    return eur({"amountMicros": sum((p.get("amount") or {}).get("amountMicros") or 0 for p in ps)}) or "0 €"
+
+
+for ent, ent_label in ENTITIES.items():
+    mine = [p for p in payments if p.get("entity") == ent]
+    pending = sorted((p for p in mine if p.get("status") != "RECU"), key=lambda p: p.get("expectedAt") or "9999")
+    got = sorted((p for p in mine if p.get("status") == "RECU" and d(p.get("receivedAt")) and d(p.get("receivedAt")).year == today.year),
+                 key=lambda p: p["receivedAt"], reverse=True)
+    L += section(f"## 💶 {ent_label}", "payments", "Tous les paiements en attente")
+    L.append(f"### En attente ({total(pending)})" if pending else "### En attente")
     for p in pending:
-        totals[p.get("entity")] = totals.get(p.get("entity"), 0) + ((p.get("amount") or {}).get("amountMicros") or 0)
-    L.append("- **Total attendu** : " + ", ".join(f"{ENTITIES.get(k, '?')} {eur({'amountMicros': v})}" for k, v in totals.items() if v))
-else:
-    L.append("- Rien en attente de paiement.")
-year = {}
-for p in payments:
-    if p.get("status") == "RECU" and d(p.get("receivedAt")) and d(p.get("receivedAt")).year == today.year:
-        year[p.get("entity")] = year.get(p.get("entity"), 0) + ((p.get("amount") or {}).get("amountMicros") or 0)
-if year:
-    L.append(f"- **Recettes {today.year}** : " + ", ".join(f"{ENTITIES.get(k, '?')} {eur({'amountMicros': v})}" for k, v in year.items() if v))
-got = [p for p in payments if p.get("status") == "RECU" and d(p.get("receivedAt")) and d(p.get("receivedAt")) >= today - timedelta(days=7)]
-if got:
-    L.append("- Reçus cette semaine : " + ", ".join(f"{link('payment', p)} {eur(p.get('amount'))}".rstrip() for p in got))
-L.append("")
+        exp, req = d(p.get("expectedAt")), d(p.get("requestedAt"))
+        late = p.get("status") == "EN_RETARD" or (exp and exp < today) or (req and (today - req).days > UNPAID_AFTER)
+        when = ", ".join(x for x in [f"prévu le {fr(exp)}" if exp else "sans date prévue",
+                                     f"demandé le {fr(req)}" if req else ""] if x)
+        L.append(f"- {'⚠️ ' if late else ''}{link('payment', p)} — {eur(p.get('amount')) or 'montant ?'}"
+                 f" ({dkind.get(p.get('kind'), '?')}, {when})")
+    if not pending:
+        L.append("- Rien en attente.")
+    L.append(f"### Reçu en {today.year} ({total(got)})")
+    for p in got:
+        new = " 🆕" if d(p["receivedAt"]) >= today - timedelta(days=7) else ""
+        L.append(f"- {fr(d(p['receivedAt']))} — {link('payment', p)} — {eur(p.get('amount'))}{new}")
+    if not got:
+        L.append("- Rien de reçu cette année.")
+    L.append("")
 
 # --- Renouvellements : contrats qui se terminent dans moins de RENEW_BEFORE jours
 renew = sorted(((d(o.get("contractEndDate")), o) for o in all_deals
