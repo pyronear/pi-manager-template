@@ -67,7 +67,8 @@ end = today + timedelta(days=HORIZON)
 DASHBOARD = cfg["TWENTY_URL"] + "/object/dashboard/e1735863-5f9c-4aa7-a152-0bac8924d777"
 # views opened by the link under each section title (ids of this workspace's views)
 VIEWS = {"projects": "opportunities?viewId=0633dde4-5df1-4942-864d-abca002c9289", "grants": "grants?viewId=b22d1f4c-ab5d-4706-a8a8-3caf602d546b",
-         "companies": "companies?viewId=93830533-67c9-4b8a-bbb1-5e886833397a", "deals": "opportunities", "tasks": "tasks"}
+         "companies": "companies?viewId=93830533-67c9-4b8a-bbb1-5e886833397a", "deals": "opportunities", "tasks": "tasks?viewId=45a1ffe7-457e-442b-9c8d-9b4ecfe9a60a",
+         "volunteers": "volunteers?viewId=a87736b3-1a23-4861-aecb-81c674b582ba"}
 
 
 def section(title, view, label):
@@ -159,7 +160,29 @@ for value, label in dstage.items():
 if not all_deals:
     L.append("- Aucun projet.")
 L.append("")
-# Projects come first in the note, right after the header
+
+# --- Bénévoles : qui fait quoi, par statut ; inactifs et fiches sans statut seulement comptés
+L += section("## 🙋 Bénévoles", "volunteers", "Tous les bénévoles")
+vols = records("volunteers")
+for value, label in labels("volunteer", "status").items():
+    group = [v for v in vols if v.get("status") == value]
+    if value == "INACTIVE":
+        if group:
+            L.append(f"- **{label}** : {len(group)}")
+        continue
+    if not group:
+        continue
+    L.append(f"### {label} ({len(group)})")
+    for v in sorted(group, key=lambda v: v.get("lastDiscussionAt") or ""):
+        last = d(v.get("lastDiscussionAt"))
+        talk = f"vu le {fr(last)}" + (" ⚠️" if (today - last).days > RELANCE_AFTER else "") if last else "jamais vu"
+        meta = ", ".join(x for x in [v.get("mentor"), talk] if x)
+        task = (v.get("task") or "").split("\n")[0].strip()
+        L.append(f"- {link('volunteer', v)}" + (f" — {task[:90]}" if task else "") + f" ({meta})")
+if any(not v.get("status") for v in vols):
+    L.append(f"- **Sans statut** (formulaire Tally) : {sum(not v.get('status') for v in vols)}")
+L.append("")
+# Projects and volunteers come first in the note, right after the header
 projects = L[p_start:]
 del L[p_start:]
 L[2:2] = projects
