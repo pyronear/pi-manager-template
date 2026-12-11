@@ -15,7 +15,8 @@ HORIZON = 14  # days ahead for deadlines / milestones
 RELANCE_AFTER = 60  # days without contact before a "Relancer <SDIS>" task is created
 DORMANT_AFTER = 365  # days without contact after which an organisation is left out of the follow-ups (list and tasks)
 RENEW_BEFORE = 183  # days before a deal's contract end to start the renewal alert and task
-UNPAID_AFTER = 30  # days after the invoice before an unpaid deal is flagged
+UNPAID_AFTER = 30  # days after the invoice / request before an unpaid payment is flagged
+ENTITIES = {"PYRONEAR": "Pyronear", "PYROSOLUTIONS": "Pyro Solutions"}
 DEFAULT_OWNER = lambda members: next(iter(members))  # owner when the leader is not a workspace member
 # days without contact before an organisation shows up as "à relancer", per CRM status (missing = never listed)
 STALE_AFTER = {"A_CONTACTER": 14, "A_RELANCER": 14, "O_1ER_CONTACT": 30, "O_1ER_RDV": 30, "EN_DISCUSSION": 30,
@@ -67,7 +68,7 @@ end = today + timedelta(days=HORIZON)
 DASHBOARD = cfg["TWENTY_URL"] + "/object/dashboard/e1735863-5f9c-4aa7-a152-0bac8924d777"
 # views opened by the link under each section title (ids of this workspace's views)
 VIEWS = {"projects": "opportunities?viewId=0633dde4-5df1-4942-864d-abca002c9289", "grants": "grants?viewId=b22d1f4c-ab5d-4706-a8a8-3caf602d546b",
-         "companies": "companies?viewId=93830533-67c9-4b8a-bbb1-5e886833397a", "deals": "opportunities", "tasks": "tasks?viewId=45a1ffe7-457e-442b-9c8d-9b4ecfe9a60a",
+         "companies": "companies?viewId=93830533-67c9-4b8a-bbb1-5e886833397a", "deals": "opportunities", "payments": "payments?viewId=7169b479-ca8b-4428-b1aa-6bc45e1f56b9", "tasks": "tasks?viewId=45a1ffe7-457e-442b-9c8d-9b4ecfe9a60a",
          "volunteers": "volunteers?viewId=a87736b3-1a23-4861-aecb-81c674b582ba"}
 
 
@@ -187,18 +188,28 @@ projects = L[p_start:]
 del L[p_start:]
 L[2:2] = projects
 
-# --- Paiements : deals facturés pas encore payés, deals en service pas encore facturés
-L += section("## 💶 Paiements", "deals", "Tous les projets (liste)")
-pay = []
-for o in all_deals:
-    inv = d(o.get("invoicedAt"))
-    if o.get("paymentStatus") == "FACTURE":
-        days = (today - inv).days if inv else None
-        late = " ⚠️ impayé" if days is not None and days > UNPAID_AFTER else ""
-        pay.append(f"- {link('opportunity', o)} — facturé le {fr(inv)}" + (f", il y a {days} j" if days is not None else "") + f"{late} {eur(o.get('amount'))}".rstrip())
-    elif o.get("stage") == "EN_SERVICE" and o.get("paymentStatus") != "PAYE":
-        pay.append(f"- {link('opportunity', o)} — en service, pas encore facturé {eur(o.get('amount'))}".rstrip())
-L += pay or ["- Rien en attente de paiement."]
+# --- Paiements : versements attendus (tranches de subvention, factures), en retard d'abord, puis reçus de la semaine
+L += section("## 💶 Paiements attendus", "payments", "Tous les paiements en attente")
+payments = records("payments")
+dkind = labels("payment", "kind")
+pending = sorted((p for p in payments if p.get("status") != "RECU"), key=lambda p: p.get("expectedAt") or "9999")
+for p in pending:
+    exp, req = d(p.get("expectedAt")), d(p.get("requestedAt"))
+    late = p.get("status") == "EN_RETARD" or (exp and exp < today) or (req and (today - req).days > UNPAID_AFTER)
+    when = ", ".join(x for x in [f"prévu le {fr(exp)}" if exp else "sans date prévue",
+                                 f"demandé le {fr(req)}" if req else ""] if x)
+    L.append(f"- {'⚠️ ' if late else ''}{link('payment', p)} — {eur(p.get('amount')) or 'montant ?'}"
+             f" ({dkind.get(p.get('kind'), '?')}, {ENTITIES.get(p.get('entity'), '?')}, {when})")
+if pending:
+    totals = {}
+    for p in pending:
+        totals[p.get("entity")] = totals.get(p.get("entity"), 0) + ((p.get("amount") or {}).get("amountMicros") or 0)
+    L.append("- **Total attendu** : " + ", ".join(f"{ENTITIES.get(k, '?')} {eur({'amountMicros': v})}" for k, v in totals.items() if v))
+else:
+    L.append("- Rien en attente de paiement.")
+got = [p for p in payments if p.get("status") == "RECU" and d(p.get("receivedAt")) and d(p.get("receivedAt")) >= today - timedelta(days=7)]
+if got:
+    L.append("- Reçus cette semaine : " + ", ".join(f"{link('payment', p)} {eur(p.get('amount'))}".rstrip() for p in got))
 L.append("")
 
 # --- Renouvellements : contrats qui se terminent dans moins de RENEW_BEFORE jours
