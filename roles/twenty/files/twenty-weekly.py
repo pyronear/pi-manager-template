@@ -15,7 +15,8 @@ HORIZON = 14  # days ahead for deadlines / milestones
 RELANCE_AFTER = 60  # days without contact before a "Relancer <SDIS>" task is created
 DORMANT_AFTER = 365  # days without contact after which an organisation is left out of the follow-ups (list and tasks)
 RENEW_BEFORE = 183  # days before a deal's contract end to start the renewal alert and task
-UNPAID_AFTER = 30  # days after the invoice before an unpaid deal is flagged
+UNPAID_AFTER = 30  # days after the invoice / request before an unpaid payment is flagged
+ENTITIES = {"PYRONEAR": "Pyronear", "PYROSOLUTIONS": "Pyro Solutions"}
 DEFAULT_OWNER = lambda members: next(iter(members))  # owner when the leader is not a workspace member
 # days without contact before an organisation shows up as "à relancer", per CRM status (missing = never listed)
 STALE_AFTER = {"A_CONTACTER": 14, "A_RELANCER": 14, "O_1ER_CONTACT": 30, "O_1ER_RDV": 30, "EN_DISCUSSION": 30,
@@ -40,7 +41,14 @@ def records(obj):
 
 def labels(obj, field):
     o = next(o for o in call("metadata/objects?limit=200")["data"] if o["nameSingular"] == obj)
-    return {x["value"]: x["label"] for x in next(f for f in o["fields"] if f["name"] == field)["options"]}
+    opts = next(f for f in o["fields"] if f["name"] == field)["options"]
+    return {x["value"]: x["label"] for x in sorted(opts, key=lambda x: x["position"])}
+
+
+def link(obj, r, label=None):
+    """Markdown link to a record page in Twenty."""
+    text = (label or r.get("name") or r.get("title") or "(sans nom)").strip().replace("[", "(").replace("]", ")")
+    return f"[{text}]({cfg['TWENTY_URL']}/object/{obj}/{r['id']})"
 
 
 def d(s):
@@ -58,7 +66,18 @@ def eur(c):
 today = date.today()
 end = today + timedelta(days=HORIZON)
 DASHBOARD = cfg["TWENTY_URL"] + "/object/dashboard/e1735863-5f9c-4aa7-a152-0bac8924d777"
-L = [f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours. Vue en direct : [À faire bientôt]({DASHBOARD})", ""]
+# views opened by the link under each section title (ids of this workspace's views)
+VIEWS = {"projects": "opportunities?viewId=0633dde4-5df1-4942-864d-abca002c9289", "grants": "grants?viewId=b22d1f4c-ab5d-4706-a8a8-3caf602d546b",
+         "companies": "companies?viewId=93830533-67c9-4b8a-bbb1-5e886833397a", "deals": "opportunities", "payments": "payments?viewId=7169b479-ca8b-4428-b1aa-6bc45e1f56b9", "tasks": "tasks?viewId=45a1ffe7-457e-442b-9c8d-9b4ecfe9a60a",
+         "volunteers": "volunteers?viewId=a87736b3-1a23-4861-aecb-81c674b582ba"}
+
+
+def section(title, view, label):
+    return [title, f"→ [{label}]({cfg['TWENTY_URL']}/objects/{VIEWS[view]})"]
+TIMESHEET = "https://docs.google.com/spreadsheets/d/1pEWsHjaBgcgh48f9luFrSjdWsa76-dsN18MrxjqIoNU/edit?gid=763913210#gid=763913210"
+L = [f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours. Vue en direct : [À faire bientôt]({DASHBOARD})", "",
+     "## ⏱️ Temps passé", f"→ [Feuille des temps]({TIMESHEET})", "- Chacun a bien rempli son temps passé de la semaine ?", ""]
+HEADER = len(L)  # projects are moved right after these lines
 
 # --- Subventions
 grants = [g for g in records("grants") if g.get("stage") not in ("REFUSEE", "TERMINEE", "ABANDONNEE")]
@@ -69,17 +88,17 @@ for g in grants:
         x = d(g.get(key))
         if x and x <= end and (x >= today - timedelta(days=7) or key == "nextMilestone"):
             items.append((x, what, g))
-L.append("## 💰 Subventions — dates à venir")
+L += section("## 💰 Subventions — dates à venir", "grants", "Toutes les subventions")
 if items:
     for x, what, g in sorted(items, key=lambda t: t[0]):
         late = " ⚠️ dépassée" if x < today else ""
         meta = ", ".join(v for v in [stage.get(g.get("stage"), "sans statut"), g.get("internalLead"), eur(g.get("amountRequested"))] if v)
-        L.append(f"- **{fr(x)}** — {what}{late} : {g['name']} ({meta})")
+        L.append(f"- **{fr(x)}** — {what}{late} : {link('grant', g)} ({meta})")
 else:
     L.append("- Rien dans les 14 prochains jours.")
 todo = [g for g in grants if g.get("stage") in (None, "A_ETUDIER", "EN_LECTURE", "A_CANDIDATER") and not d(g.get("deadline"))]
 if todo:
-    L.append(f"- {len(todo)} subvention(s) à étudier ou sans statut, sans deadline : " + ", ".join(g["name"][:40] for g in todo))
+    L.append(f"- {len(todo)} subvention(s) à étudier ou sans statut, sans deadline : " + ", ".join(link("grant", g, g["name"][:40]) for g in todo))
 L.append("")
 
 # --- Relances CRM
@@ -107,52 +126,125 @@ for c in companies:
     due = (last + timedelta(days=limit) if last else today).isoformat()
     if (c.get("nextActionAt") or "")[:10] != due and "--dry-run" not in sys.argv:
         call(f"companies/{c['id']}", {"nextAction": AUTO, "nextActionAt": due}, "PATCH")
-L.append("## 📞 À relancer")
+L += section("## 📞 À relancer", "companies", "Tous les partenaires")
 for days, c in sorted(stale, key=lambda t: -t[0]):
     meta = ", ".join(v for v in [crm.get(c.get("crmStatus")), c.get("leader")] if v)
-    L.append(f"- **{c['name'].strip()}** — dernier contact il y a {days} j ({meta})")
+    L.append(f"- **{link('company', c)}** — dernier contact il y a {days} j ({meta})")
 if not stale:
     L.append("- Personne en retard de relance 🎉")
 if never:
-    L.append(f"- Sans aucune date de contact ({len(never)}) : " + ", ".join(c["name"].strip() for c in never))
+    L.append(f"- Sans aucune date de contact ({len(never)}) : " + ", ".join(link("company", c) for c in never))
 if dormant:
-    L.append(f"- Ignorés, sans contact depuis plus d'un an ({len(dormant)}) : " + ", ".join(c["name"].strip() for c in dormant))
+    L.append(f"- Ignorés, sans contact depuis plus d'un an ({len(dormant)}) : " + ", ".join(link("company", c) for c in dormant))
 L.append("")
 
 # --- Projets
 all_deals = records("opportunities")
-deals = [o for o in all_deals if o.get("stage") != "EN_SERVICE"]
 dstage = labels("opportunity", "stage")
-L.append("## 📡 Projets en cours")
-for o in sorted(deals, key=lambda o: o.get("closeDate") or "9999"):
-    prog = f"{o.get('stationsLive') or 0}/{o['stationsPlanned']} stations" if o.get("stationsPlanned") else ""
-    meta = ", ".join(v for v in [dstage.get(o.get("stage")), prog, ("cible " + fr(d(o.get("closeDate")))) if o.get("closeDate") else ""] if v)
-    L.append(f"- {o['name']} ({meta})")
-if not deals:
-    L.append("- Aucun projet en cours.")
-
+cos = {c["id"]: c for c in companies}
+COUNTS = [("stationsAssembled", "assemblées"), ("stationsShipped", "expédiées"), ("stationsInstalled", "installées"), ("stationsLive", "opérationnelles")]
+p_start = len(L)
+L += section("## 📡 Projets", "projects", "Tous les projets")
+for value, label in dstage.items():
+    group = [o for o in all_deals if o.get("stage") == value]
+    if value == "EN_SERVICE":
+        if group:
+            L.append(f"- **{label}** ({len(group)}) : " + ", ".join(link("opportunity", o) for o in group))
+        continue
+    if not group:
+        continue
+    L.append(f"### {label} ({len(group)})")
+    for o in sorted(group, key=lambda o: o.get("closeDate") or "9999"):
+        planned = o.get("stationsPlanned")
+        counts = ", ".join(f"{o.get(k) or 0}/{planned} {w}" for k, w in COUNTS if o.get(k)) if planned else ""
+        meta = ", ".join(v for v in [f"{planned} sites prévus" if planned else "", counts,
+                                     ("cible " + fr(d(o.get("closeDate")))) if o.get("closeDate") else ""] if v)
+        co = cos.get(o.get("companyId"))
+        L.append(f"- {link('opportunity', o)}" + (f" — {link('company', co)}" if co else "") + (f" ({meta})" if meta else ""))
+if not all_deals:
+    L.append("- Aucun projet.")
 L.append("")
 
-# --- Paiements : deals facturés pas encore payés, deals en service pas encore facturés
-L.append("## 💶 Paiements")
-pay = []
-for o in all_deals:
-    inv = d(o.get("invoicedAt"))
-    if o.get("paymentStatus") == "FACTURE":
-        days = (today - inv).days if inv else None
-        late = " ⚠️ impayé" if days is not None and days > UNPAID_AFTER else ""
-        pay.append(f"- {o['name']} — facturé le {fr(inv)}" + (f", il y a {days} j" if days is not None else "") + f"{late} {eur(o.get('amount'))}".rstrip())
-    elif o.get("stage") == "EN_SERVICE" and o.get("paymentStatus") != "PAYE":
-        pay.append(f"- {o['name']} — en service, pas encore facturé {eur(o.get('amount'))}".rstrip())
-L += pay or ["- Rien en attente de paiement."]
+# --- Bénévoles : qui fait quoi, par statut ; inactifs et fiches sans statut seulement comptés
+L += section("## 🙋 Bénévoles", "volunteers", "Tous les bénévoles")
+vols = records("volunteers")
+for value, label in labels("volunteer", "status").items():
+    group = [v for v in vols if v.get("status") == value]
+    if value == "INACTIVE":
+        if group:
+            L.append(f"- **{label}** : {len(group)}")
+        continue
+    if not group:
+        continue
+    L.append(f"### {label} ({len(group)})")
+    for v in sorted(group, key=lambda v: v.get("lastDiscussionAt") or ""):
+        last = d(v.get("lastDiscussionAt"))
+        talk = f"vu le {fr(last)}" + (" ⚠️" if (today - last).days > RELANCE_AFTER else "") if last else "jamais vu"
+        meta = ", ".join(x for x in [v.get("mentor"), talk] if x)
+        task = (v.get("task") or "").split("\n")[0].strip()
+        L.append(f"- {link('volunteer', v)}" + (f" — {task[:90]}" if task else "") + f" ({meta})")
+if any(not v.get("status") for v in vols):
+    L.append(f"- **Sans statut** (formulaire Tally) : {sum(not v.get('status') for v in vols)}")
 L.append("")
+# Projects and volunteers come first in the note, right after the header
+projects = L[p_start:]
+del L[p_start:]
+L[HEADER:HEADER] = projects
+
+# --- Paiements : une section par entité, avec ce qui est attendu (en retard signalé) et ce qui est reçu cette année
+payments = records("payments")
+dkind = labels("payment", "kind")
+
+
+def total(ps):
+    return eur({"amountMicros": sum((p.get("amount") or {}).get("amountMicros") or 0 for p in ps)}) or "0 €"
+
+
+# Account state from the Qonto copy (qonto_sync.py): balance, and this year's money out / in, transfers between our two entities left out
+cash = {c.get("entity"): c for c in records("cashPositions")}
+bank = [t for t in records("bankTransactions") if (t.get("date") or "")[:4] == str(today.year)
+        and re.sub(r"[^a-z]", "", (t.get("counterparty") or "").lower()) not in ("pyronear", "pyrosolutions")]
+
+
+def flow(ent, side):
+    return abs(sum((t.get("amount") or {}).get("amountMicros") or 0 for t in bank if t.get("entity") == ent and t.get("side") == side))
+
+
+for ent, ent_label in ENTITIES.items():
+    mine = [p for p in payments if p.get("entity") == ent]
+    pending = sorted((p for p in mine if p.get("status") != "RECU"), key=lambda p: p.get("expectedAt") or "9999")
+    got = sorted((p for p in mine if p.get("status") == "RECU" and d(p.get("receivedAt")) and d(p.get("receivedAt")).year == today.year),
+                 key=lambda p: p["receivedAt"], reverse=True)
+    L += section(f"## 💶 {ent_label}", "payments", "Tous les paiements en attente")
+    c = cash.get(ent)
+    if c:
+        L.append(f"**Compte** : solde {eur(c.get('balance')) or '0 €'} au {fr(d(c.get('computedAt')))}"
+                 f" · dépenses {today.year} {eur({'amountMicros': flow(ent, 'DEBIT')}) or '0 €'}"
+                 f" · recettes {today.year} {eur({'amountMicros': flow(ent, 'CREDIT')}) or '0 €'}")
+    L.append(f"### En attente ({total(pending)})" if pending else "### En attente")
+    for p in pending:
+        exp, req = d(p.get("expectedAt")), d(p.get("requestedAt"))
+        late = p.get("status") == "EN_RETARD" or (exp and exp < today) or (req and (today - req).days > UNPAID_AFTER)
+        when = ", ".join(x for x in [f"prévu le {fr(exp)}" if exp else "sans date prévue",
+                                     f"demandé le {fr(req)}" if req else ""] if x)
+        L.append(f"- {'⚠️ ' if late else ''}{link('payment', p)} — {eur(p.get('amount')) or 'montant ?'}"
+                 f" ({dkind.get(p.get('kind'), '?')}, {when})")
+    if not pending:
+        L.append("- Rien en attente.")
+    L.append(f"### Reçu en {today.year} ({total(got)})")
+    for p in got:
+        new = " 🆕" if d(p["receivedAt"]) >= today - timedelta(days=7) else ""
+        L.append(f"- {fr(d(p['receivedAt']))} — {link('payment', p)} — {eur(p.get('amount'))}{new}")
+    if not got:
+        L.append("- Rien de reçu cette année.")
+    L.append("")
 
 # --- Renouvellements : contrats qui se terminent dans moins de RENEW_BEFORE jours
 renew = sorted(((d(o.get("contractEndDate")), o) for o in all_deals
                 if d(o.get("contractEndDate")) and d(o.get("contractEndDate")) <= today + timedelta(days=RENEW_BEFORE)), key=lambda t: t[0])
-L.append("## 🔁 Contrats à renouveler (6 mois)")
+L += section("## 🔁 Contrats à renouveler (6 mois)", "deals", "Tous les projets (liste)")
 for x, o in renew:
-    L.append(f"- **{x.strftime('%d/%m/%Y')}** — {o['name']}" + (" ⚠️ terminé" if x < today else f" (dans {(x - today).days} j)"))
+    L.append(f"- **{x.strftime('%d/%m/%Y')}** — {link('opportunity', o)}" + (" ⚠️ terminé" if x < today else f" (dans {(x - today).days} j)"))
 if not renew:
     L.append("- Aucun contrat ne se termine dans les 6 prochains mois.")
 L.append("")
@@ -171,13 +263,14 @@ for c in companies:
         if title in open_titles:
             continue
         owner = by_name.get((c.get("leader") or "").split(",")[0].strip().lower(), DEFAULT_OWNER(members))
-        created.append((title, members.get(owner, "?")))
         if "--dry-run" in sys.argv:
+            created.append((title, members.get(owner, "?"), None))
             continue
         t = call("tasks", {"title": title, "status": "TODO", "dueAt": today.isoformat() + "T08:00:00.000Z", "assigneeId": owner,
                            "bodyV2": {"markdown": f"Pas de contact depuis le {fr(last)} ({(today - last).days} jours)."}})
         tid = next(iter(t["data"].values()))["id"]
         call("taskTargets", {"taskId": tid, "targetCompanyId": c["id"]})
+        created.append((title, members.get(owner, "?"), tid))
 # one renewal task per contract end date (title carries the date, so a renewed contract gets a new task next cycle)
 all_titles = {t.get("title") for t in tasks}
 leaders = {c["id"]: c.get("leader") or "" for c in companies}
@@ -186,16 +279,17 @@ for x, o in renew:
     if title in all_titles:
         continue
     owner = by_name.get(leaders.get(o.get("companyId"), "").split(",")[0].strip().lower(), DEFAULT_OWNER(members))
-    created.append((title, members.get(owner, "?")))
     if "--dry-run" in sys.argv:
+        created.append((title, members.get(owner, "?"), None))
         continue
     t = call("tasks", {"title": title, "status": "TODO", "dueAt": today.isoformat() + "T08:00:00.000Z", "assigneeId": owner,
                        "bodyV2": {"markdown": f"Le contrat se termine le {x.strftime('%d/%m/%Y')} : préparer le renouvellement."}})
     tid = next(iter(t["data"].values()))["id"]
     call("taskTargets", {"taskId": tid, "targetOpportunityId": o["id"]})
+    created.append((title, members.get(owner, "?"), tid))
 if created:
-    L.append("## 🔔 Relances créées automatiquement")
-    L += [f"- {title} ({who})" for title, who in created]
+    L += section("## 🔔 Relances créées automatiquement", "tasks", "Toutes les tâches")
+    L += [f"- {link('task', {'id': tid}, title) if tid else title} ({who})" for title, who, tid in created]
     L.append("")
     tasks = records("tasks")
 
@@ -204,12 +298,12 @@ who = lambda t: members.get(t.get("assigneeId"), "non assignée")
 late = [t for t in tasks if t.get("status") != "DONE" and d(t.get("dueAt")) and d(t.get("dueAt")) < today]
 soon = [t for t in tasks if t.get("status") != "DONE" and d(t.get("dueAt")) and today <= d(t.get("dueAt")) <= today + timedelta(days=7)]
 done = [t for t in tasks if t.get("status") == "DONE" and d(t.get("updatedAt")) and d(t.get("updatedAt")) >= today - timedelta(days=7)]
-L.append("## ✅ Tâches")
+L += section("## ✅ Tâches", "tasks", "Toutes les tâches")
 for label, group in [("⚠️ En retard", late), ("Cette semaine", soon)]:
     for t in sorted(group, key=lambda t: t["dueAt"]):
-        L.append(f"- {label} — **{fr(d(t['dueAt']))}** : {t.get('title') or '(sans titre)'} ({who(t)})")
+        L.append(f"- {label} — **{fr(d(t['dueAt']))}** : {link('task', t, t.get('title') or '(sans titre)')} ({who(t)})")
 if done:
-    L.append(f"- Faites cette semaine ({len(done)}) : " + ", ".join(f"{t.get('title') or '(sans titre)'} ({who(t)})" for t in done))
+    L.append(f"- Faites cette semaine ({len(done)}) : " + ", ".join(f"{link('task', t, t.get('title') or '(sans titre)')} ({who(t)})" for t in done))
 if not (late or soon or done):
     L.append("- Aucune tâche en retard, à venir ou faite cette semaine.")
 
@@ -254,41 +348,16 @@ by_dom = {}
 for c in companies:
     if domain(c):
         by_dom.setdefault(domain(c), []).append(c)
-renamed = linked = 0
 for p in people:
     first, last = p["name"]["firstName"] or "", p["name"]["lastName"] or ""
     mail = n((p.get("emails") or {}).get("primaryEmail"))
     patch = {}
     if fn := fixed_name(first, last, mail):
         patch["name"] = {"firstName": fn[0], "lastName": fn[1]}
-        renamed += 1
     if not p.get("companyId") and "@" in mail and len(by_dom.get(mail.split("@")[1], [])) == 1:
         patch["companyId"] = by_dom[mail.split("@")[1]][0]["id"]
-        linked += 1
     if patch and "--dry-run" not in sys.argv:
         call(f"people/{p['id']}", patch, "PATCH")
-        p["name"] = patch.get("name", p["name"])
-# probable duplicates, never merged automatically: same domain, same name, or "Sdis95" next to "SDIS 95 - Val d'Oise"
-dup_cos = {}
-for c in companies:
-    stem = nkey(domain(c).split(".")[0]) if domain(c) else ""
-    for b in companies:
-        if b["id"] < c["id"] and (domain(b) and domain(b) == domain(c) or nkey(b["name"]) == nkey(c["name"])
-                                  or (len(stem) >= 5 and re.search(r"\d", stem) and nkey(b["name"]).startswith(stem))):
-            dup_cos[(b["id"], c["id"])] = f"{b['name'].strip()} / {c['name'].strip()}"
-dup_ppl = {}
-for p in people:
-    f, l, mail = nkey(p["name"]["firstName"]), nkey(p["name"]["lastName"]), n((p.get("emails") or {}).get("primaryEmail"))
-    if len(f) >= 2 and len(l) >= 2 and not ROLE.search(mail.split("@")[0]):
-        dup_ppl.setdefault(f + "|" + l, []).append(p)
-dup_ppl = [f"{ps[0]['name']['firstName']} {ps[0]['name']['lastName']} ({len(ps)})" for ps in dup_ppl.values() if len(ps) > 1]
-L.append("## 🧹 Contacts")
-L.append(f"- Corrigés automatiquement : {renamed} nom(s) remis dans l'ordre, {linked} contact(s) rattaché(s) à leur entreprise.")
-if dup_cos or dup_ppl:
-    L.append("- À vérifier puis fusionner à la main (sélectionner les fiches → Merge) :")
-    L += [f"  - Entreprises : {v}" for v in dup_cos.values()] + [f"  - Personnes : {v}" for v in dup_ppl]
-L.append("")
-
 title = f"Weekly du {today.strftime('%d/%m/%Y')}"
 md = "\n".join(L)
 print(title, "\n\n" + md)
