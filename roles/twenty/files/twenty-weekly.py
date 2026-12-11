@@ -75,8 +75,8 @@ VIEWS = {"projects": "opportunities?viewId=0633dde4-5df1-4942-864d-abca002c9289"
 def section(title, view, label):
     return [title, f"→ [{label}]({cfg['TWENTY_URL']}/objects/{VIEWS[view]})"]
 TIMESHEET = "https://docs.google.com/spreadsheets/d/1pEWsHjaBgcgh48f9luFrSjdWsa76-dsN18MrxjqIoNU/edit?gid=763913210#gid=763913210"
-L = [f"⏱️ **Chacun a bien rempli son temps passé de la semaine ?** → [Feuille des temps]({TIMESHEET})", "",
-     f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours. Vue en direct : [À faire bientôt]({DASHBOARD})", ""]
+L = [f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours. Vue en direct : [À faire bientôt]({DASHBOARD})", "",
+     "## ⏱️ Temps passé", f"→ [Feuille des temps]({TIMESHEET})", "- Chacun a bien rempli son temps passé de la semaine ?", ""]
 HEADER = len(L)  # projects are moved right after these lines
 
 # --- Subventions
