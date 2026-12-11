@@ -197,12 +197,27 @@ def total(ps):
     return eur({"amountMicros": sum((p.get("amount") or {}).get("amountMicros") or 0 for p in ps)}) or "0 €"
 
 
+# Account state from the Qonto copy (qonto_sync.py): balance, and this year's money out / in, transfers between our two entities left out
+cash = {c.get("entity"): c for c in records("cashPositions")}
+bank = [t for t in records("bankTransactions") if (t.get("date") or "")[:4] == str(today.year)
+        and re.sub(r"[^a-z]", "", (t.get("counterparty") or "").lower()) not in ("pyronear", "pyrosolutions")]
+
+
+def flow(ent, side):
+    return abs(sum((t.get("amount") or {}).get("amountMicros") or 0 for t in bank if t.get("entity") == ent and t.get("side") == side))
+
+
 for ent, ent_label in ENTITIES.items():
     mine = [p for p in payments if p.get("entity") == ent]
     pending = sorted((p for p in mine if p.get("status") != "RECU"), key=lambda p: p.get("expectedAt") or "9999")
     got = sorted((p for p in mine if p.get("status") == "RECU" and d(p.get("receivedAt")) and d(p.get("receivedAt")).year == today.year),
                  key=lambda p: p["receivedAt"], reverse=True)
     L += section(f"## 💶 {ent_label}", "payments", "Tous les paiements en attente")
+    c = cash.get(ent)
+    if c:
+        L.append(f"**Compte** : solde {eur(c.get('balance')) or '0 €'} au {fr(d(c.get('computedAt')))}"
+                 f" · dépenses {today.year} {eur({'amountMicros': flow(ent, 'DEBIT')}) or '0 €'}"
+                 f" · recettes {today.year} {eur({'amountMicros': flow(ent, 'CREDIT')}) or '0 €'}")
     L.append(f"### En attente ({total(pending)})" if pending else "### En attente")
     for p in pending:
         exp, req = d(p.get("expectedAt")), d(p.get("requestedAt"))
