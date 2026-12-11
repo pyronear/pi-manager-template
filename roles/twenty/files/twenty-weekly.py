@@ -207,6 +207,12 @@ if pending:
     L.append("- **Total attendu** : " + ", ".join(f"{ENTITIES.get(k, '?')} {eur({'amountMicros': v})}" for k, v in totals.items() if v))
 else:
     L.append("- Rien en attente de paiement.")
+year = {}
+for p in payments:
+    if p.get("status") == "RECU" and d(p.get("receivedAt")) and d(p.get("receivedAt")).year == today.year:
+        year[p.get("entity")] = year.get(p.get("entity"), 0) + ((p.get("amount") or {}).get("amountMicros") or 0)
+if year:
+    L.append(f"- **Recettes {today.year}** : " + ", ".join(f"{ENTITIES.get(k, '?')} {eur({'amountMicros': v})}" for k, v in year.items() if v))
 got = [p for p in payments if p.get("status") == "RECU" and d(p.get("receivedAt")) and d(p.get("receivedAt")) >= today - timedelta(days=7)]
 if got:
     L.append("- Reçus cette semaine : " + ", ".join(f"{link('payment', p)} {eur(p.get('amount'))}".rstrip() for p in got))
