@@ -87,6 +87,9 @@ What the main targets actually do:
   `temporal_enabled: false` in the sister repo for engines on an older version.
   Set `crop_refine: true` for a station to re-detect small boxes on a native
   crop of the camera frame (needs a pyro-engine version with `CROP_REFINE`).
+  Set `native_crops: true` to send a native resolution crop of each box with
+  the alerts (needs a pyro-engine version with `NATIVE_CROPS` and pyro-api
+  1.0.19 or later).
 - **`check-engines`** — verifies the engine containers are up and healthy on
   every engine; use it after a deploy or when a site looks silent.
 - **`init-pi-zero`** — sets up a Pi Zero (wifi, static IP, watchdog scripts).
