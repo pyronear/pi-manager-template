@@ -131,6 +131,7 @@ all_deals = records("opportunities")
 dstage = labels("opportunity", "stage")
 cos = {c["id"]: c for c in companies}
 COUNTS = [("stationsAssembled", "assemblées"), ("stationsShipped", "expédiées"), ("stationsInstalled", "installées"), ("stationsLive", "opérationnelles")]
+p_start = len(L)
 L.append("## 📡 Projets")
 for value, label in dstage.items():
     group = [o for o in all_deals if o.get("stage") == value]
@@ -150,8 +151,11 @@ for value, label in dstage.items():
         L.append(f"- {link('opportunity', o)}" + (f" — {link('company', co)}" if co else "") + (f" ({meta})" if meta else ""))
 if not all_deals:
     L.append("- Aucun projet.")
-
 L.append("")
+# Projects come first in the note, right after the header
+projects = L[p_start:]
+del L[p_start:]
+L[2:2] = projects
 
 # --- Paiements : deals facturés pas encore payés, deals en service pas encore facturés
 L.append("## 💶 Paiements")
@@ -276,41 +280,16 @@ by_dom = {}
 for c in companies:
     if domain(c):
         by_dom.setdefault(domain(c), []).append(c)
-renamed = linked = 0
 for p in people:
     first, last = p["name"]["firstName"] or "", p["name"]["lastName"] or ""
     mail = n((p.get("emails") or {}).get("primaryEmail"))
     patch = {}
     if fn := fixed_name(first, last, mail):
         patch["name"] = {"firstName": fn[0], "lastName": fn[1]}
-        renamed += 1
     if not p.get("companyId") and "@" in mail and len(by_dom.get(mail.split("@")[1], [])) == 1:
         patch["companyId"] = by_dom[mail.split("@")[1]][0]["id"]
-        linked += 1
     if patch and "--dry-run" not in sys.argv:
         call(f"people/{p['id']}", patch, "PATCH")
-        p["name"] = patch.get("name", p["name"])
-# probable duplicates, never merged automatically: same domain, same name, or "Sdis95" next to "SDIS 95 - Val d'Oise"
-dup_cos = {}
-for c in companies:
-    stem = nkey(domain(c).split(".")[0]) if domain(c) else ""
-    for b in companies:
-        if b["id"] < c["id"] and (domain(b) and domain(b) == domain(c) or nkey(b["name"]) == nkey(c["name"])
-                                  or (len(stem) >= 5 and re.search(r"\d", stem) and nkey(b["name"]).startswith(stem))):
-            dup_cos[(b["id"], c["id"])] = f"{link('company', b)} / {link('company', c)}"
-dup_ppl = {}
-for p in people:
-    f, l, mail = nkey(p["name"]["firstName"]), nkey(p["name"]["lastName"]), n((p.get("emails") or {}).get("primaryEmail"))
-    if len(f) >= 2 and len(l) >= 2 and not ROLE.search(mail.split("@")[0]):
-        dup_ppl.setdefault(f + "|" + l, []).append(p)
-dup_ppl = [f"{ps[0]['name']['firstName']} {ps[0]['name']['lastName']} ({len(ps)})" for ps in dup_ppl.values() if len(ps) > 1]
-L.append("## 🧹 Contacts")
-L.append(f"- Corrigés automatiquement : {renamed} nom(s) remis dans l'ordre, {linked} contact(s) rattaché(s) à leur entreprise.")
-if dup_cos or dup_ppl:
-    L.append("- À vérifier puis fusionner à la main (sélectionner les fiches → Merge) :")
-    L += [f"  - Entreprises : {v}" for v in dup_cos.values()] + [f"  - Personnes : {v}" for v in dup_ppl]
-L.append("")
-
 title = f"Weekly du {today.strftime('%d/%m/%Y')}"
 md = "\n".join(L)
 print(title, "\n\n" + md)
