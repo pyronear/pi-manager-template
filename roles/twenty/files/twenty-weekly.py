@@ -65,6 +65,13 @@ def eur(c):
 today = date.today()
 end = today + timedelta(days=HORIZON)
 DASHBOARD = cfg["TWENTY_URL"] + "/object/dashboard/e1735863-5f9c-4aa7-a152-0bac8924d777"
+# views opened by the link under each section title (ids of this workspace's views)
+VIEWS = {"projects": "opportunities?viewId=0633dde4-5df1-4942-864d-abca002c9289", "grants": "grants?viewId=b22d1f4c-ab5d-4706-a8a8-3caf602d546b",
+         "companies": "companies?viewId=93830533-67c9-4b8a-bbb1-5e886833397a", "deals": "opportunities", "tasks": "tasks"}
+
+
+def section(title, view, label):
+    return [title, f"→ [{label}]({cfg['TWENTY_URL']}/objects/{VIEWS[view]})"]
 L = [f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours. Vue en direct : [À faire bientôt]({DASHBOARD})", ""]
 
 # --- Subventions
@@ -76,7 +83,7 @@ for g in grants:
         x = d(g.get(key))
         if x and x <= end and (x >= today - timedelta(days=7) or key == "nextMilestone"):
             items.append((x, what, g))
-L.append("## 💰 Subventions — dates à venir")
+L += section("## 💰 Subventions — dates à venir", "grants", "Toutes les subventions")
 if items:
     for x, what, g in sorted(items, key=lambda t: t[0]):
         late = " ⚠️ dépassée" if x < today else ""
@@ -114,7 +121,7 @@ for c in companies:
     due = (last + timedelta(days=limit) if last else today).isoformat()
     if (c.get("nextActionAt") or "")[:10] != due and "--dry-run" not in sys.argv:
         call(f"companies/{c['id']}", {"nextAction": AUTO, "nextActionAt": due}, "PATCH")
-L.append("## 📞 À relancer")
+L += section("## 📞 À relancer", "companies", "Tous les partenaires")
 for days, c in sorted(stale, key=lambda t: -t[0]):
     meta = ", ".join(v for v in [crm.get(c.get("crmStatus")), c.get("leader")] if v)
     L.append(f"- **{link('company', c)}** — dernier contact il y a {days} j ({meta})")
@@ -132,7 +139,7 @@ dstage = labels("opportunity", "stage")
 cos = {c["id"]: c for c in companies}
 COUNTS = [("stationsAssembled", "assemblées"), ("stationsShipped", "expédiées"), ("stationsInstalled", "installées"), ("stationsLive", "opérationnelles")]
 p_start = len(L)
-L.append("## 📡 Projets")
+L += section("## 📡 Projets", "projects", "Tous les projets")
 for value, label in dstage.items():
     group = [o for o in all_deals if o.get("stage") == value]
     if value == "EN_SERVICE":
@@ -158,7 +165,7 @@ del L[p_start:]
 L[2:2] = projects
 
 # --- Paiements : deals facturés pas encore payés, deals en service pas encore facturés
-L.append("## 💶 Paiements")
+L += section("## 💶 Paiements", "deals", "Tous les projets (liste)")
 pay = []
 for o in all_deals:
     inv = d(o.get("invoicedAt"))
@@ -174,7 +181,7 @@ L.append("")
 # --- Renouvellements : contrats qui se terminent dans moins de RENEW_BEFORE jours
 renew = sorted(((d(o.get("contractEndDate")), o) for o in all_deals
                 if d(o.get("contractEndDate")) and d(o.get("contractEndDate")) <= today + timedelta(days=RENEW_BEFORE)), key=lambda t: t[0])
-L.append("## 🔁 Contrats à renouveler (6 mois)")
+L += section("## 🔁 Contrats à renouveler (6 mois)", "deals", "Tous les projets (liste)")
 for x, o in renew:
     L.append(f"- **{x.strftime('%d/%m/%Y')}** — {link('opportunity', o)}" + (" ⚠️ terminé" if x < today else f" (dans {(x - today).days} j)"))
 if not renew:
@@ -220,7 +227,7 @@ for x, o in renew:
     call("taskTargets", {"taskId": tid, "targetOpportunityId": o["id"]})
     created.append((title, members.get(owner, "?"), tid))
 if created:
-    L.append("## 🔔 Relances créées automatiquement")
+    L += section("## 🔔 Relances créées automatiquement", "tasks", "Toutes les tâches")
     L += [f"- {link('task', {'id': tid}, title) if tid else title} ({who})" for title, who, tid in created]
     L.append("")
     tasks = records("tasks")
@@ -230,7 +237,7 @@ who = lambda t: members.get(t.get("assigneeId"), "non assignée")
 late = [t for t in tasks if t.get("status") != "DONE" and d(t.get("dueAt")) and d(t.get("dueAt")) < today]
 soon = [t for t in tasks if t.get("status") != "DONE" and d(t.get("dueAt")) and today <= d(t.get("dueAt")) <= today + timedelta(days=7)]
 done = [t for t in tasks if t.get("status") == "DONE" and d(t.get("updatedAt")) and d(t.get("updatedAt")) >= today - timedelta(days=7)]
-L.append("## ✅ Tâches")
+L += section("## ✅ Tâches", "tasks", "Toutes les tâches")
 for label, group in [("⚠️ En retard", late), ("Cette semaine", soon)]:
     for t in sorted(group, key=lambda t: t["dueAt"]):
         L.append(f"- {label} — **{fr(d(t['dueAt']))}** : {link('task', t, t.get('title') or '(sans titre)')} ({who(t)})")
