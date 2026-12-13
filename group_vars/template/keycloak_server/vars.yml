@@ -1,0 +1,8 @@
+---
+# Keycloak (role keycloak). Put the secrets in the host's vars.vault.yml in the sister repo.
+keycloak_host: auth.pyronear.org
+
+# Vault:
+# keycloak_db_password:       # openssl rand -hex 32
+# keycloak_admin_user:        # master realm admin used by Ansible (default: admin)
+# keycloak_admin_password:    # openssl rand -hex 32

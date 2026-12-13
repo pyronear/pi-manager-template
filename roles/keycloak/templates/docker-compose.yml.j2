@@ -1,0 +1,105 @@
+# Keycloak in production mode behind the shared traefik (network "web"):
+# traefik terminates TLS and forwards plain HTTP with X-Forwarded-* headers.
+# Only the paths applications need are public. The admin console is served on
+# 127.0.0.1:{{ keycloak_admin_port }} of the host, reachable through an SSH tunnel only:
+#   ssh -N -L {{ keycloak_admin_port }}:localhost:{{ keycloak_admin_port }} <host>
+name: keycloak
+
+services:
+  keycloak:
+    image: {{ keycloak_image }}:{{ keycloak_version }}
+    # creates the realms of ./import on startup, skipped for realms that already exist
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db-keycloak:5432/${POSTGRES_DB}
+      KC_DB_USERNAME: ${POSTGRES_USER}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_HOSTNAME: https://{{ keycloak_host }}
+      # admin console URLs point to the SSH tunnel, not to the public host
+      KC_HOSTNAME_ADMIN: {{ keycloak_admin_url }}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_LOG_LEVEL: {{ keycloak_log_level }}
+      # also to a file on the host, rotated daily by logrotate (not by Keycloak)
+      KC_LOG: console,file
+      KC_LOG_FILE: /opt/keycloak/data/log/keycloak.log
+      KC_LOG_FILE_ROTATION_ENABLED: "false"
+      # successful logins and other events reach the log file too (default: debug)
+      KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL: info
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD}
+    volumes:
+      - {{ keycloak_working_dir }}/logs:/opt/keycloak/data/log
+      - {{ keycloak_working_dir }}/import:/opt/keycloak/data/import:ro
+    logging: &logging
+      # console copy kept short: the long-term log is the rotated file
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    ports:
+      # loopback only: never reachable from outside the host
+      - "127.0.0.1:{{ keycloak_admin_port }}:8080"
+    depends_on:
+      db-keycloak:
+        condition: service_healthy
+    healthcheck:
+      # the image ships no curl: query the management port (9000) through bash
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=web"
+      # public: realms and static resources only; /admin and the master realm stay private
+      - "traefik.http.routers.keycloak.rule=Host(`{{ keycloak_host }}`) && (PathPrefix(`/realms/`) || PathPrefix(`/resources/`)) && !PathRegexp(`^/realms/master(/|$)`)"
+      - "traefik.http.routers.keycloak.entrypoints=websecure"
+      - "traefik.http.routers.keycloak.tls.certresolver=pyroresolver"
+      - "traefik.http.routers.keycloak.service=keycloak"
+      # login pages and token endpoint: same exposure, plus a per client IP rate limit
+      - "traefik.http.routers.keycloak-login.rule=Host(`{{ keycloak_host }}`) && PathRegexp(`^/realms/[^/]+/(protocol/openid-connect/(auth|token)|login-actions/)`) && !PathRegexp(`^/realms/master(/|$)`)"
+      - "traefik.http.routers.keycloak-login.priority=1000"
+      - "traefik.http.routers.keycloak-login.entrypoints=websecure"
+      - "traefik.http.routers.keycloak-login.tls.certresolver=pyroresolver"
+      - "traefik.http.routers.keycloak-login.middlewares=keycloak-login-ratelimit"
+      - "traefik.http.routers.keycloak-login.service=keycloak"
+      - "traefik.http.middlewares.keycloak-login-ratelimit.ratelimit.average={{ keycloak_login_ratelimit_per_minute }}"
+      - "traefik.http.middlewares.keycloak-login-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.keycloak-login-ratelimit.ratelimit.burst={{ keycloak_login_ratelimit_burst }}"
+      - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
+    restart: always
+    networks:
+      - default
+      - web
+
+  db-keycloak:
+    image: {{ keycloak_postgres_image }}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+volumes:
+  db-data:
+
+networks:
+  web:
+    external: true

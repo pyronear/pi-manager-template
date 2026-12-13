@@ -5,6 +5,7 @@
 	install-platform-react-server install-platform-react-preprod-server \
 	install-alert-api-server install-alert-api-preprod-server install-temporal-server \
 	install-temporal-preprod-server install-crm-server backup-crm-server restore-crm-server \
+	install-keycloak-server install-keycloak-preprod-server \
 	install-combined-server init-pi-zero sync-ssh-keys build-push
 
 # The mediamtx config is fully regenerated from groups['engine_servers'], so
@@ -43,6 +44,7 @@ help:
 	@echo "  make install-platform-react-preprod-server | install-alert-api-preprod-server | install-temporal-preprod-server"
 	@echo "                                 (same plays as prod, against inventory/hosts_preprod)"
 	@echo "  make install-crm-server | backup-crm-server | restore-crm-server [BACKUP=latest] [FORCE=1]"
+	@echo "  make install-keycloak-server | install-keycloak-preprod-server"
 	@echo "  make install-combined-server   (traefik + mediamtx + platform + alert API on one VM)"
 	@echo "  make update-combined-api | update-combined-platform | update-combined-mediamtx | update-combined-traefik"
 	@echo "                                 (redeploy a single service on the combined server)"
@@ -146,6 +148,12 @@ backup-crm-server: require-container
 restore-crm-server: require-container
 	ansible crm_server -i inventory/hosts_prod -b -m shell \
 		-a "FORCE=$(or $(FORCE),0) /usr/local/bin/twenty-restore.sh $(or $(BACKUP),latest)"
+
+install-keycloak-server: require-container
+	ansible-playbook playbooks/deploy-servers.yml -i inventory/hosts_prod -l keycloak_server
+
+install-keycloak-preprod-server: require-container
+	ansible-playbook playbooks/deploy-servers.yml -i inventory/hosts_preprod -l keycloak_server
 
 install-combined-server: require-container
 	ansible-playbook playbooks/deploy-combined.yml -i inventory/hosts_prod -l combined_server

@@ -1,0 +1,59 @@
+---
+keycloak_working_dir: /home/keycloak
+keycloak_image: quay.io/keycloak/keycloak
+keycloak_version: 26.8.2
+keycloak_postgres_image: postgres:16
+
+# Public hostname served by the shared traefik (e.g. auth.pyronear.org).
+# Only /realms/<realm> and /resources are public, /admin and /realms/master are not.
+keycloak_host:
+
+# The admin console is only published on 127.0.0.1 of the host, reach it with
+#   ssh -N -L 18080:localhost:18080 <host>   then   http://localhost:18080/admin/
+# The local end of the tunnel must use this same port: Keycloak redirects to it.
+keycloak_admin_port: 18080
+# URL of the admin console and of the master realm, as seen through the tunnel
+keycloak_admin_url: "http://localhost:{{ keycloak_admin_port }}"
+# Same port, as reached by Ansible on the host itself
+keycloak_admin_local_url: "http://127.0.0.1:{{ keycloak_admin_port }}"
+
+# Secrets, set in the sister repo vault
+keycloak_db_password:
+# Admin of the master realm, created as a temporary admin on the very first
+# start only and kept on purpose: master holds this admin and Keycloak's own
+# clients, nothing else. Ansible logs in with it on every deploy, so a password
+# changed in the console must be changed in the vault too.
+keycloak_admin_user: admin
+keycloak_admin_password:
+
+keycloak_db_name: keycloak
+keycloak_db_user: keycloak
+# Keycloak log level (INFO, DEBUG, WARN...)
+keycloak_log_level: INFO
+
+# Application realm, created empty (no client, no user) on the first start by
+# importing templates/realm-pyronear.json.j2, with the brute force detection and
+# events settings below. The import only runs while the realm does not exist:
+# later changes to these values do not touch an existing realm. The master
+# realm is not hardened.
+keycloak_realm: pyronear
+
+# Brute force detection of the application realm. Temporary lockout only: a
+# permanent one would let anyone lock any account out by failing its password
+# on purpose.
+keycloak_bruteforce_max_failures: 5
+# Lockout grows by this step after each extra failure, up to the max
+keycloak_bruteforce_wait_increment_seconds: 60
+keycloak_bruteforce_max_wait_seconds: 900
+# Failure count resets after this long without a failure
+keycloak_bruteforce_failure_reset_seconds: 43200
+
+# Per client IP rate limit on the public login and token endpoints (traefik)
+keycloak_login_ratelimit_per_minute: 30
+keycloak_login_ratelimit_burst: 20
+
+# User and admin events of the application realm are saved in the database,
+# purged after this many days
+keycloak_events_expiration_days: 30
+# Keycloak log file (events included) on the host, rotated daily
+keycloak_log_retention_days: 30

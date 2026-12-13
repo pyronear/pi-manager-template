@@ -31,6 +31,7 @@ The services this repo deploys, and where their code lives:
 | **Temporal API** | Serves the temporal smoke-detection model (docker image `pyronear/temporal-model-api`), used to confirm detections over time. | [temporal-model](https://github.com/pyronear/temporal-model) |
 | **Annotation** | Annotation API + web app to label detection sequences and build training datasets. | [pyro-annotator](https://github.com/pyronear/pyro-annotator) |
 | **CRM** | Twenty CRM for partners, deals and grants, with nightly encrypted backups to S3. | [twentyhq/twenty](https://github.com/twentyhq/twenty) |
+| **Keycloak** | Identity provider (SSO, OpenID Connect). The admin console is not exposed on the internet. | [keycloak/keycloak](https://github.com/keycloak/keycloak) |
 
 ## How it works
 
@@ -173,6 +174,56 @@ backup (`twenty_version`), and `twenty_encryption_key` must be the original one.
 To move to a new VM: deploy it with `install-crm-server`, then
 `restore-crm-server BACKUP=latest`, then `install-crm-server` again: the
 hourly last-contact jobs are only scheduled for workspaces that already exist.
+
+### Keycloak
+
+```bash
+make install-keycloak-server                  # traefik + Keycloak + Postgres on the keycloak_server host
+make install-keycloak-preprod-server          # same, against inventory/hosts_preprod
+```
+
+The `keycloak` role deploys Keycloak and its Postgres (`db-keycloak`) behind the
+shared traefik; secrets come from the vault (see
+`group_vars/template/keycloak_server/vars.yml`). Traefik only exposes what
+applications need: `/realms/<realm>` and `/resources`. The admin console
+(`/admin`) and the `master` realm are **not reachable from the internet**: they
+are served on `127.0.0.1:18080` of the host only (`keycloak_admin_port`), and the
+role sets the `master` realm's frontend URL to `http://localhost:18080`.
+
+To administer it, open an SSH tunnel, then browse `http://localhost:18080/admin/`:
+
+```bash
+ssh -N -L 18080:localhost:18080 <user>@<keycloak host>
+```
+
+The local port of the tunnel must be `18080` too, Keycloak redirects to it.
+Anyone whose key is deployed on the host can open the tunnel; removing the key
+(`make sync-ssh-keys`) cuts the access, but also disable their Keycloak admin
+account. Admin CLI on the host, without a tunnel:
+`docker compose -f /home/keycloak/docker-compose.yml exec keycloak /opt/keycloak/bin/kcadm.sh ...`
+with `--server http://localhost:8080`.
+
+The `master` realm holds the admin from `keycloak_admin_user` /
+`keycloak_admin_password` and Keycloak's own clients (`admin-cli`,
+`security-admin-console`, `account`, `broker`, `*-realm`...), **nothing else**:
+applications, their clients and their users go in a dedicated realm. That
+admin is created as a *temporary* admin on the first start only and is kept on
+purpose (the console shows a banner about it). Ansible logs in with it on every
+deploy, so if its password is changed in the console, change it in the vault
+too. Lost admin: recreate one with `kc.sh bootstrap-admin user` (see the
+Keycloak docs on recovering the admin account).
+
+The application realm `pyronear` (`keycloak_realm`) is created empty, no client
+and no user, on the first start: Keycloak runs with `--import-realm` and imports
+`/home/keycloak/import/realm-pyronear.json` (from `templates/realm-pyronear.json.j2`), which
+already turns on brute force detection (temporary lockout, `keycloak_bruteforce_*`)
+and the saving of user and admin events (`keycloak_events_expiration_days`).
+The import is skipped once the realm exists: changing these values later does not
+update it, do it in the console. The `master` realm is not hardened. Traefik rate
+limits the public login and token endpoints per IP (`keycloak_login_ratelimit_*`),
+and Keycloak also logs to `/home/keycloak/logs/keycloak.log`, rotated daily
+(`keycloak_log_retention_days`).
+There is no backup of the Keycloak database yet.
 
 ### Deploy and test a branch on preprod
 

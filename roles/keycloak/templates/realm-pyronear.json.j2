@@ -1,0 +1,21 @@
+{# Imported by `start --import-realm` only when the realm does not exist yet:
+   changing this file has no effect on an existing realm. #}
+{
+  "realm": "{{ keycloak_realm }}",
+  "enabled": true,
+  "sslRequired": "external",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": {{ keycloak_bruteforce_max_failures | int }},
+  "waitIncrementSeconds": {{ keycloak_bruteforce_wait_increment_seconds | int }},
+  "maxFailureWaitSeconds": {{ keycloak_bruteforce_max_wait_seconds | int }},
+  "maxDeltaTimeSeconds": {{ keycloak_bruteforce_failure_reset_seconds | int }},
+  "eventsEnabled": true,
+  "eventsExpiration": {{ keycloak_events_expiration_days | int * 86400 }},
+  "eventsListeners": ["jboss-logging"],
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+  "attributes": {
+    "adminEventsExpiration": "{{ keycloak_events_expiration_days | int * 86400 }}"
+  }
+}
