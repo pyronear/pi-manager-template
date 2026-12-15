@@ -11,7 +11,7 @@ if os.environ.get("TWENTY_API_KEY"):
     cfg = {k: os.environ[k] for k in ("TWENTY_URL", "TWENTY_API_KEY")}
 else:
     cfg = dict(l.split("=", 1) for l in (HERE / ".twenty-login").read_text().split() if "=" in l)
-HORIZON = 14  # days ahead for deadlines / milestones
+HORIZON = 60  # days ahead for grant deadlines / milestones (an application takes weeks)
 RELANCE_AFTER = 60  # days without contact before a "Relancer <SDIS>" task is created
 DORMANT_AFTER = 365  # days without contact after which an organisation is left out of the follow-ups (list and tasks)
 RENEW_BEFORE = 183  # days before a deal's contract end to start the renewal alert and task
@@ -75,7 +75,7 @@ VIEWS = {"projects": "opportunities?viewId=0633dde4-5df1-4942-864d-abca002c9289"
 def section(title, view, label):
     return [title, f"→ [{label}]({cfg['TWENTY_URL']}/objects/{VIEWS[view]})"]
 TIMESHEET = "https://docs.google.com/spreadsheets/d/1pEWsHjaBgcgh48f9luFrSjdWsa76-dsN18MrxjqIoNU/edit?gid=763913210#gid=763913210"
-L = [f"Généré le {today.strftime('%d/%m/%Y')} — horizon {HORIZON} jours. Vue en direct : [À faire bientôt]({DASHBOARD})", "",
+L = [f"Généré le {today.strftime('%d/%m/%Y')}. Vue en direct : [À faire bientôt]({DASHBOARD})", "",
      "## ⏱️ Temps passé", f"→ [Feuille des temps]({TIMESHEET})", "- Chacun a bien rempli son temps passé de la semaine ?", ""]
 HEADER = len(L)  # projects are moved right after these lines
 
@@ -88,14 +88,14 @@ for g in grants:
         x = d(g.get(key))
         if x and x <= end and (x >= today - timedelta(days=7) or key == "nextMilestone"):
             items.append((x, what, g))
-L += section("## 💰 Subventions — dates à venir", "grants", "Toutes les subventions")
+L += section(f"## 💰 Subventions — dates à venir ({HORIZON // 30} mois)", "grants", "Toutes les subventions")
 if items:
     for x, what, g in sorted(items, key=lambda t: t[0]):
         late = " ⚠️ dépassée" if x < today else ""
         meta = ", ".join(v for v in [stage.get(g.get("stage"), "sans statut"), g.get("internalLead"), eur(g.get("amountRequested"))] if v)
         L.append(f"- **{fr(x)}** — {what}{late} : {link('grant', g)} ({meta})")
 else:
-    L.append("- Rien dans les 14 prochains jours.")
+    L.append(f"- Rien dans les {HORIZON} prochains jours.")
 todo = [g for g in grants if g.get("stage") in (None, "A_ETUDIER", "EN_LECTURE", "A_CANDIDATER") and not d(g.get("deadline"))]
 if todo:
     L.append(f"- {len(todo)} subvention(s) à étudier ou sans statut, sans deadline : " + ", ".join(link("grant", g, g["name"][:40]) for g in todo))
@@ -105,7 +105,8 @@ L.append("")
 crm = labels("company", "crmStatus")
 stale, never, dormant = [], [], []
 companies = records("companies")
-for c in companies:
+followed = [c for c in companies if not c.get("onHold")]  # "En pause": no relance, no default next action, no auto task
+for c in followed:
     limit = STALE_AFTER.get(c.get("crmStatus"))
     if not c.get("isCrm") or limit is None:
         continue
@@ -118,7 +119,7 @@ for c in companies:
         stale.append(((today - last).days, c))
 # default next action for followed partners: a dated "Relancer (auto)" the team overwrites with a real next step
 AUTO = "Relancer (auto)"
-for c in companies:
+for c in followed:
     limit = STALE_AFTER.get(c.get("crmStatus"))
     if not c.get("isCrm") or limit is None or (c.get("nextAction") or AUTO) != AUTO:
         continue
@@ -255,7 +256,7 @@ by_name = {v.lower(): k for k, v in members.items()}
 tasks = records("tasks")
 open_titles = {t.get("title") for t in tasks if t.get("status") != "DONE"}
 created = []
-for c in companies:
+for c in followed:
     last = d(c.get("lastContactAt"))
     if (c.get("isCrm") and c.get("orgType") == "SDIS" and c.get("crmStatus") not in (None, "NOGO", "MIS_EN_PLACE")
             and last and RELANCE_AFTER < (today - last).days <= DORMANT_AFTER):
@@ -295,8 +296,9 @@ if created:
 
 # --- Tâches
 who = lambda t: members.get(t.get("assigneeId"), "non assignée")
-late = [t for t in tasks if t.get("status") != "DONE" and d(t.get("dueAt")) and d(t.get("dueAt")) < today]
-soon = [t for t in tasks if t.get("status") != "DONE" and d(t.get("dueAt")) and today <= d(t.get("dueAt")) <= today + timedelta(days=7)]
+OPEN = (None, "TODO", "IN_PROGRESS")  # ON_HOLD / CANCELLED / DONE tasks are neither late nor due
+late = [t for t in tasks if t.get("status") in OPEN and d(t.get("dueAt")) and d(t.get("dueAt")) < today]
+soon = [t for t in tasks if t.get("status") in OPEN and d(t.get("dueAt")) and today <= d(t.get("dueAt")) <= today + timedelta(days=7)]
 done = [t for t in tasks if t.get("status") == "DONE" and d(t.get("updatedAt")) and d(t.get("updatedAt")) >= today - timedelta(days=7)]
 L += section("## ✅ Tâches", "tasks", "Toutes les tâches")
 for label, group in [("⚠️ En retard", late), ("Cette semaine", soon)]:
