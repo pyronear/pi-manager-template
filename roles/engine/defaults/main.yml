@@ -13,3 +13,7 @@ crop_refine: false
 # Send a native resolution crop of each box with the alerts (pyro-engine PR
 # 500, needs pyro-api PR 749). Off by default; same git_ref caveat as above.
 native_crops: false
+
+# Score temporal events on the camera frame at its native size (pyro-engine PR
+# 501). Off by default; more RAM and CPU in pyro-temporal-api.
+temporal_native_frames: false
