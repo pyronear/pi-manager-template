@@ -90,6 +90,10 @@ What the main targets actually do:
   Set `native_crops: true` to send a native resolution crop of each box with
   the alerts (needs a pyro-engine version with `NATIVE_CROPS` and pyro-api
   1.0.19 or later).
+  Set `temporal_native_frames: true` to score temporal events on the camera
+  frame at its native size (needs a pyro-engine version with
+  `TEMPORAL_NATIVE_FRAMES`; about 270 MB more RAM in `pyro-temporal-api` with
+  4K cameras).
 - **`check-engines`** — verifies the engine containers are up and healthy on
   every engine; use it after a deploy or when a site looks silent.
 - **`init-pi-zero`** — sets up a Pi Zero (wifi, static IP, watchdog scripts).
