@@ -118,8 +118,9 @@ from [pyro-envdev](https://github.com/pyronear/pyro-envdev)
 a real camera. The alerts go to whichever camera the entry names, in any
 organization (on preprod: organization `fake-cam`, cameras `fake-cam-01`, id 41,
 pose 167, and `fake-cam-02`, id 42, pose 168). In the site's `host_vars`, add the
-camera to `config_json`, keyed by the port published on the Pi, and list the
-containers in `fake_cameras`:
+camera to `config_json`, keyed by `127.0.0.1:<port>`, and list the containers in
+`fake_cameras`. The fake cameras use the host network, like the rest of the
+engine stack, so each one listens on its `port` on every interface of the Pi:
 
 ```yaml
 config_json: |
