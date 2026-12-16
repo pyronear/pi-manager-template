@@ -17,3 +17,7 @@ native_crops: false
 # Score temporal events on the camera frame at its native size (pyro-engine PR
 # 501). Off by default; more RAM and CPU in pyro-temporal-api.
 temporal_native_frames: false
+
+# Measure how far each pose moved from its reference image and send it with the
+# alerts (pyro-engine PR 505, needs pyro-api 1.0.20). Off by default.
+camera_shift: false

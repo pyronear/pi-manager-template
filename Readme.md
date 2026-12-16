@@ -94,6 +94,9 @@ What the main targets actually do:
   frame at its native size (needs a pyro-engine version with
   `TEMPORAL_NATIVE_FRAMES`; about 270 MB more RAM in `pyro-temporal-api` with
   4K cameras).
+  Set `camera_shift: true` to send how far each pose moved from its reference
+  image with the alerts (needs a pyro-engine version with `CAMERA_SHIFT` and
+  pyro-api 1.0.20 or later).
 - **`check-engines`** — verifies the engine containers are up and healthy on
   every engine; use it after a deploy or when a site looks silent.
 - **`init-pi-zero`** — sets up a Pi Zero (wifi, static IP, watchdog scripts).
