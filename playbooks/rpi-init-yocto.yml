@@ -1,0 +1,98 @@
+---
+# First setup of a Pi running Pyro OS (the Yocto image of pyronear/pyro-yocto).
+# Counterpart of rpi-init.yml, without what the image already has (packages,
+# Docker) or does not support yet (reverse SSH tunnel, Alloy).
+# Run it from the local network of the Pi: the VPN does not exist yet.
+
+- name: Replace the default password of the image
+  hosts: engine_servers
+  gather_facts: false
+  tasks:
+    - name: Check the password variables
+      ansible.builtin.assert:
+        that:
+          - yocto_default_password | default('', true) | length > 0
+          - ansible_password | default('', true) | length > 0
+          - ansible_password != yocto_default_password
+        fail_msg: >-
+          Set yocto_default_password (password of the image, engine_servers vault)
+          and ansible_password (password of the station, its own vault), with
+          different values.
+        quiet: true
+
+    # Read now: the tasks below override ansible_password to log in.
+    - name: Keep the station password
+      ansible.builtin.set_fact:
+        station_password: "{{ ansible_password }}"
+      no_log: true
+
+    # Already true when the playbook runs a second time.
+    - name: Check if the station password already works
+      ansible.builtin.command: "true"
+      become: true
+      register: station_login
+      changed_when: false
+      ignore_errors: true  # noqa: ignore-errors
+      ignore_unreachable: true
+
+    # Not the user module: it needs usermod, which Yocto removes from read-only
+    # images. The other fields of the line are kept.
+    - name: Set the station password
+      ansible.builtin.lineinfile:
+        path: /etc/shadow
+        regexp: '^{{ ansible_user }}:[^:]*:(.*)$'
+        line: '{{ ansible_user }}:{{ station_password | password_hash("sha512", rounds=5000) }}:\1'
+        backrefs: true
+      become: true
+      vars:
+        ansible_password: "{{ yocto_default_password }}"
+        ansible_become_pass: "{{ yocto_default_password }}"
+      no_log: true
+      when: station_login is failed or station_login is unreachable
+
+    - name: Check that the station password works
+      ansible.builtin.command: "true"
+      become: true
+      changed_when: false
+
+- name: SSH keys, Wi-Fi and VPN
+  hosts: engine_servers
+  become: true
+  serial: 1
+  pre_tasks:
+    - name: Check that the Pi runs Pyro OS
+      ansible.builtin.command: grep -q pyronear-os /etc/os-release
+      changed_when: false
+
+  roles:
+    - authorized_keys
+    - wifi
+
+  tasks:
+    - name: Install OpenVPN client
+      ansible.builtin.include_role:
+        name: pyronear.openvpn
+        tasks_from: install_client.yml
+
+    - name: Reboot to start the VPN
+      ansible.builtin.reboot:
+
+    - name: Wait for the VPN address
+      ansible.builtin.command: ip -4 addr show dev tun0
+      register: vpn_address
+      until: "'inet ' in vpn_address.stdout | default('')"
+      retries: 12
+      delay: 5
+      changed_when: false
+
+    - name: Show the VPN address
+      ansible.builtin.debug:
+        msg: "VPN address, to set as ansible_host: {{ vpn_address.stdout | regex_search('inet ([0-9.]+)', '\\1') | first }}"
+
+# Last: the Pi reboots on its new address and Ansible loses the connection.
+- name: Configure static IP and reboot
+  hosts: engine_servers
+  become: true
+  serial: 1
+  roles:
+    - static_ip

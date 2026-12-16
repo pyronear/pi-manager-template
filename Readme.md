@@ -67,6 +67,7 @@ make deploy-all-engines            # deploy-engines.yml on every engine
 make deploy-one-engine SITE=<host> # deploy-engines.yml on a single host
 make deploy-one-engine-preprod SITE=<host>   # same play, against inventory/hosts_preprod
 make init-one-engine  SITE=<host>  # rpi-init.yml on a single host (+ mediamtx)
+make init-one-engine-yocto SITE=<host>  # rpi-init-yocto.yml on a single host running Pyro OS
 make init-pi-zero     SITE=<host>  # rpi-init-pi-zero.yml on a single Pi Zero
 make up / make down                # start / stop engine docker-compose stacks fleet-wide
 make sync-ssh-keys                 # push authorized SSH keys to all hosts
@@ -77,6 +78,11 @@ What the main targets actually do:
 - **`init-one-engine`** — one-time OS setup of a new Pi: hostname, wifi,
   docker, OpenVPN client, reverse SSH tunnel, Grafana Alloy monitoring and
   static IP. Also registers the site's stream path on the mediamtx server.
+- **`init-one-engine-yocto`** — the same for a Pi running Pyro OS, the Yocto
+  image of [pyro-yocto](https://github.com/pyronear/pyro-yocto): station
+  password, SSH keys, wifi, OpenVPN client and static IP. No reverse SSH tunnel,
+  Alloy or stream registration yet. See
+  [First setup of a Pi running Pyro OS](#first-setup-of-a-pi-running-pyro-os).
 - **`deploy-one-engine` / `deploy-all-engines`** — (re)deploys the engine
   application: pulls the `pyro-engine` and `pyro-camera-api` images, fetches a
   fresh API token per camera, writes `credentials.json` and `.env`, then
@@ -107,6 +113,22 @@ What the main targets actually do:
 
 The full walkthrough lives in
 [How to configure a new raspberry](./docs/howto/how-to-configure-a-new-raspberry.md).
+
+### First setup of a Pi running Pyro OS
+
+1. In the sister repo, set the two passwords in vault files:
+   - `yocto_default_password`, in `inventory/group_vars/engine_servers/vars.vault.yml`:
+     the password of the image, the same for every new Pi;
+   - `ansible_password`, in `host_vars/<host>/vars.vault.yml`: the password this
+     station will have. It must be different.
+2. Set `ansible_host` to the local address of the Pi, and stay on its network:
+   the VPN does not exist yet.
+3. Run `make init-one-engine-yocto SITE=<host>`. It replaces the default password
+   first, then uses the station password for everything else. It can be run again.
+4. Set `ansible_host` to the VPN address it prints, then deploy the engine as usual.
+
+The SSH keys of the Pi are replaced by `ssh_authorized_keys` and `ssh_admin_keys`:
+any other key copied by hand is removed.
 
 ### Server targets
 

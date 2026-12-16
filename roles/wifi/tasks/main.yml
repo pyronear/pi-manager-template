@@ -1,8 +1,17 @@
 ---
+# Pyro OS (Yocto) has nmcli but no apt.
+- name: Check if nmcli is available
+  ansible.builtin.command: nmcli --version
+  register: nmcli_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
 - name: Install nmcli
   ansible.builtin.apt:
     name: network-manager
     state: present
+  when: nmcli_check.rc != 0
 
 - name: Configure Wi-Fi connections
   ansible.builtin.shell: |
