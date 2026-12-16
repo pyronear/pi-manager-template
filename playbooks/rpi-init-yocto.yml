@@ -94,5 +94,9 @@
   hosts: engine_servers
   become: true
   serial: 1
+  vars:
+    # The role reboots with an async task, whose default folder is in /root:
+    # read-only on Pyro OS.
+    ansible_async_dir: /tmp/.ansible_async
   roles:
     - static_ip
