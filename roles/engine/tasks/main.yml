@@ -29,6 +29,17 @@
   retries: 3
   delay: 10
 
+- name: Pull pyro-temporal-api image from Docker Hub
+  community.docker.docker_image:
+    name: "pyronear/pyro-temporal-api:{{ pyro_engine_docker_tag }}"
+    source: pull
+    force_source: true
+  register: pull_pyro_temporal_api
+  until: pull_pyro_temporal_api is not failed
+  retries: 3
+  delay: 10
+  when: temporal_enabled | bool
+
 - name: Create a directory if it does not exist
   ansible.builtin.file:
     path: /home/{{ app_name }}/data
@@ -111,6 +122,36 @@
     dest: /home/{{ app_name }}/.env
     mode: '0644'
 
+# The engine never creates the frames folder itself, so an unplugged key cannot fill the SD card.
+# Create it here, only when the key is really mounted.
+# With x-systemd.automount, /mnt/usb is an autofs mount even without the key: touch it to trigger the
+# automount, then look for a real filesystem on it.
+- name: Check whether the USB key is mounted on /mnt/usb
+  ansible.builtin.shell: ls /mnt/usb > /dev/null 2>&1; findmnt -rn -t noautofs /mnt/usb
+  register: usb_mount
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: frames_storage | default('usb') == 'usb'
+
+- name: Create the frames folder on the USB key
+  ansible.builtin.file:
+    path: /mnt/usb/frames
+    state: directory
+    mode: '0755'
+  become: true
+  when:
+    - frames_storage | default('usb') == 'usb'
+    - usb_mount.rc == 0
+
+- name: Warn when frames are enabled but no USB key is mounted
+  ansible.builtin.debug:
+    msg: "save_captured_frames is on but /mnt/usb is not mounted: frames will not be saved until a key is set up."
+  when:
+    - save_captured_frames | default(false) | bool
+    - frames_storage | default('usb') == 'usb'
+    - usb_mount.rc != 0
+
 - name: Copy docker-compose file from upstream repo
   ansible.builtin.copy:
     src: /home/{{ project_name }}/docker-compose.yml
@@ -192,6 +233,13 @@
 - name: Remove old pyro-camera-api container manually
   community.docker.docker_container:
     name: pyro-camera-api
+    state: absent
+
+# Compose leaves a container of a profile that is no longer active running,
+# so this also stops the service when temporal_enabled is switched off.
+- name: Remove old pyro-temporal-api container manually
+  community.docker.docker_container:
+    name: pyro-temporal-api
     state: absent
 
 - name: Ensure Docker Compose containers are running

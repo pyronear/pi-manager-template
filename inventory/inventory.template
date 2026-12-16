@@ -25,5 +25,8 @@ all:
     combined_server:
       hosts:
 
+    crm_server:
+      hosts:
+
     pi_zero:
       hosts:

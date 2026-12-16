@@ -18,7 +18,7 @@ The services this repo deploys, and where their code lives:
 |---|---|---|
 | **Engine** | Runs on each Raspberry Pi. Analyzes the camera streams, detects smoke and pushes alerts to the alert API. Ships with `pyro-camera-api`, a local API to control the cameras. | [pyro-engine](https://github.com/pyronear/pyro-engine) |
 | **Alert API** | Central FastAPI + PostgreSQL service. Stores organizations, cameras, detections and alerts; engines authenticate against it to post detections. | [pyro-api](https://github.com/pyronear/pyro-api) |
-| **Platform** | React web app used to monitor and acknowledge alerts (docker image `pyronear/pyro-platform-react`). | [new-pyro-platform](https://github.com/pyronear/new-pyro-platform) |
+| **Platform** | React web app used to monitor and acknowledge alerts (docker image `pyronear/pyro-platform-react`). | [pyro-platform](https://github.com/pyronear/pyro-platform) |
 | **MediaMTX** | Media server relaying the live camera streams; each engine registers a stream path so streams are viewable from the platform. | [bluenviron/mediamtx](https://github.com/bluenviron/mediamtx) (config managed here) |
 | **OpenVPN** | VPN server; every engine and API server gets a client, so the whole fleet is reachable remotely over the VPN. | [ansible-role-openvpn](https://github.com/pyronear/ansible-role-openvpn) |
 | **Traefik** | Reverse proxy and TLS termination in front of the services on the combined server. | role in this repo |
@@ -30,6 +30,7 @@ The services this repo deploys, and where their code lives:
 |---|---|---|
 | **Temporal API** | Serves the temporal smoke-detection model (docker image `pyronear/temporal-model-api`), used to confirm detections over time. | [temporal-model](https://github.com/pyronear/temporal-model) |
 | **Annotation** | Annotation API + web app to label detection sequences and build training datasets. | [pyro-annotator](https://github.com/pyronear/pyro-annotator) |
+| **CRM** | Twenty CRM for partners, deals and grants, with nightly encrypted backups to S3. | [twentyhq/twenty](https://github.com/twentyhq/twenty) |
 
 ## How it works
 
@@ -81,6 +82,14 @@ What the main targets actually do:
   fresh API token per camera, writes `credentials.json` and `.env`, then
   restarts the docker-compose stack. Also installs the daily-reboot and
   watchdog cron jobs. Run it again to ship an engine update.
+  Temporal validation of alerts runs on the device by default (third image
+  `pyro-temporal-api`, needs pyro-engine 1.0.24 or later); set
+  `temporal_enabled: false` in the sister repo for engines on an older version.
+  Set `crop_refine: true` for a station to re-detect small boxes on a native
+  crop of the camera frame (needs a pyro-engine version with `CROP_REFINE`).
+  Set `native_crops: true` to send a native resolution crop of each box with
+  the alerts (needs a pyro-engine version with `NATIVE_CROPS` and pyro-api
+  1.0.19 or later).
 - **`check-engines`** — verifies the engine containers are up and healthy on
   every engine; use it after a deploy or when a site looks silent.
 - **`init-pi-zero`** — sets up a Pi Zero (wifi, static IP, watchdog scripts).
@@ -180,6 +189,29 @@ fix, enables the service on boot, and **reboots** the VM. It requires
 `openvpn_client_password` in the combined host's `host_vars` vault (the same
 value the engines use).
 
+### CRM (Twenty)
+
+```bash
+make install-crm-server                       # traefik + Twenty on the crm_server host
+make backup-crm-server                        # run a backup now (also runs nightly via cron)
+make restore-crm-server BACKUP=latest         # restore from S3 (or BACKUP=<file name>)
+```
+
+The `twenty` role deploys Twenty (server, worker, Postgres, Redis) behind the
+shared traefik, writes the secrets from the vault (see
+`group_vars/template/crm_server/vars.yml`), installs the last-contact trigger and
+schedules `/usr/local/bin/twenty-backup.sh`. Each backup is one gpg-encrypted
+archive (database dump + uploaded files) in the S3 bucket; set the retention as
+a lifecycle rule on the bucket. The DNS record must be "DNS only" in Cloudflare
+(traefik gets its certificate through the TLS challenge).
+
+The restore refuses to overwrite a database that already holds a workspace
+unless `FORCE=1`. Restores only work into the Twenty version that made the
+backup (`twenty_version`), and `twenty_encryption_key` must be the original one.
+To move to a new VM: deploy it with `install-crm-server`, then
+`restore-crm-server BACKUP=latest`, then `install-crm-server` again: the
+hourly last-contact jobs are only scheduled for workspaces that already exist.
+
 ### Deploy and test a branch on preprod
 
 To try a PR branch of a service before it is merged, build its docker image(s)
@@ -188,8 +220,17 @@ point the target host at that tag and redeploy:
 
 ```bash
 make build-push COMPONENT=api      BRANCH=<branch>   # pyro-api          -> pyronear/alert-api:<tag> (amd64)
-make build-push COMPONENT=engine   BRANCH=<branch>   # pyro-engine       -> pyro-engine + pyro-camera-api :<tag> (arm64)
-make build-push COMPONENT=platform BRANCH=<branch>   # new-pyro-platform -> pyronear/pyro-platform-react:<tag> (amd64)
+make build-push COMPONENT=engine   BRANCH=<branch>   # pyro-engine       -> pyro-engine + pyro-camera-api + pyro-temporal-api :<tag> (amd64+arm64)
+make build-push COMPONENT=platform BRANCH=<branch>   # pyro-platform -> pyronear/pyro-platform-react:<tag> (amd64)
+```
+
+The engine is built for both Raspberry Pis (arm64) and x86 servers (amd64),
+like the pyro-engine CI: one tag holds both images and docker pulls the one
+matching the host. Add `PLATFORMS=` to build for other platforms than the
+default above, for example arm64 only for a faster build when only Pis need it:
+
+```bash
+make build-push COMPONENT=engine BRANCH=<branch> PLATFORMS=linux/arm64
 ```
 
 The tag is the branch name without its type prefix, sanitized for docker
@@ -200,6 +241,10 @@ daemon (with buildx) and a Docker Hub login with push rights on the
 `pyronear` organization.
 Cross-architecture builds need QEMU/binfmt (Docker Desktop ships it; on bare
 Linux install `qemu-user-static`).
+Building several platforms at once (the engine default) fails with the classic
+`docker` builder driver unless the containerd image store is on ("Multi-platform
+build is not supported for the docker driver"). Run `docker buildx create --use`
+once, or turn on the containerd image store.
 
 To deploy it, set the image tag in the sister repo to the pushed tag:
 `platform_react_docker_version` / `alert_api_docker_version` in
