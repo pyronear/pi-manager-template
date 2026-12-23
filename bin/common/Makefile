@@ -5,7 +5,7 @@
 	install-platform-react-server install-platform-react-preprod-server \
 	install-alert-api-server install-alert-api-preprod-server install-temporal-server \
 	install-temporal-preprod-server install-crm-server backup-crm-server restore-crm-server \
-	install-combined-server init-pi-zero sync-ssh-keys build-push
+	install-combined-server init-pi-zero sync-ssh-keys update-os build-push
 
 # The mediamtx config is fully regenerated from groups['engine_servers'], so
 # targets that rewrite it must also load the preprod inventory (when the sister
@@ -37,6 +37,7 @@ help:
 	@echo "  make deploy-all-engines | deploy-one-engine SITE=<host>"
 	@echo "  make deploy-one-engine-preprod SITE=<host>  (deploy-engines.yml against inventory/hosts_preprod)"
 	@echo "  make init-one-engine SITE=<host> | init-pi-zero SITE=<host>"
+	@echo "  make update-os SITE=<host>      (update Pyro OS from the bundle in the sister repo's bundles/)"
 	@echo "  make install-openvpn | install-mediamtx | update-mediamtx-conf"
 	@echo "  make install-annotation-server | install-platform-react-server"
 	@echo "  make install-alert-api-server | install-temporal-server"
@@ -167,3 +168,9 @@ init-pi-zero: require-container
 
 sync-ssh-keys: require-container
 	ansible-playbook playbooks/sync-ssh-keys.yml -i inventory/hosts_prod
+
+# Pyro OS (Yocto) only. SITE is required so that a bad bundle cannot reach the
+# whole fleet by accident.
+update-os: require-container
+	@if [ -z "$(SITE)" ]; then echo "Usage: make update-os SITE=<host>"; exit 1; fi
+	ansible-playbook playbooks/update-os.yml -i inventory/hosts_prod $(PREPROD_INV) -l $(SITE)

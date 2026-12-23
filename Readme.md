@@ -257,6 +257,23 @@ templated by ansible (`roles/platform_react`), not taken from the image — a
 branch that adds config keys needs them added to the template too, otherwise
 the app falls back to its built-in defaults.
 
+## Update OS
+
+Only for stations running [Pyro OS](https://github.com/pyronear/pyro-yocto), the Yocto image.
+
+1. Build the RAUC bundle: see [OS Update](https://github.com/pyronear/pyro-yocto#-os-update) in pyro-yocto.
+2. Copy it to the `bundles` folder of the sister repo, as `pyronear-bundle-rpi5.raucb`. Do not commit it.
+3. In the container, run:
+
+   ```bash
+   make update-os SITE=<host>
+   ```
+
+The playbook installs the bundle on the inactive slot, reboots, waits for the
+health check of the station, then checks that it runs on the new slot. If it
+fails after the reboot, the station may still be going back to the old slot by
+itself, which can take about 20 minutes. Then run `sudo rauc status` on it.
+
 ## Adding a new Raspberry Pi
 
 See [How to configure a new raspberry](./docs/howto/how-to-configure-a-new-raspberry.md).

@@ -1,0 +1,9 @@
+---
+- name: Update Pyro OS with a RAUC bundle
+  hosts: engine_servers
+  become: true
+  # One station at a time: the play stops at the first failure
+  serial: 1
+
+  roles:
+    - update_os
