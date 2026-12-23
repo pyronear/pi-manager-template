@@ -2,7 +2,6 @@
 services:
   pyro-ansible:
     container_name: pyro-ansible
-    network_mode: host
     build:
       context: .
       dockerfile: ./docker/Dockerfile

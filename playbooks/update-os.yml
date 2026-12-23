@@ -1,7 +1,9 @@
 ---
-- name: OTA update of the Pyronear OS via RAUC
+- name: Update Pyro OS with a RAUC bundle
   hosts: engine_servers
-  become: yes
+  become: true
+  # One station at a time: the play stops at the first failure
+  serial: 1
 
   roles:
     - update_os

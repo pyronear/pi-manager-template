@@ -1,0 +1,23 @@
+---
+# Temporal validation of alerts on the device: also starts pyro-temporal-api,
+# which downloads its model on first start. Needs pyro-engine 1.0.24 or later.
+# Set to false for engines pinned to an older version: they have no
+# pyro-temporal-api image (before 1.0.22) or no model download (1.0.22, 1.0.23).
+temporal_enabled: true
+
+# Re-detect small boxes on a native crop of the camera frame (pyro-engine
+# PR 491). Off by default. `pyro_engine_git_ref` must point to a version whose
+# docker-compose.yml passes CROP_REFINE to the engine, older ones ignore it.
+crop_refine: false
+
+# Send a native resolution crop of each box with the alerts (pyro-engine PR
+# 500, needs pyro-api PR 749). Off by default; same git_ref caveat as above.
+native_crops: false
+
+# Score temporal events on the camera frame at its native size (pyro-engine PR
+# 501). Off by default; more RAM and CPU in pyro-temporal-api.
+temporal_native_frames: false
+
+# Measure how far each pose moved from its reference image and send it with the
+# alerts (pyro-engine PR 505, needs pyro-api 1.0.20). Off by default.
+camera_shift: false

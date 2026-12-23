@@ -18,7 +18,7 @@ The services this repo deploys, and where their code lives:
 |---|---|---|
 | **Engine** | Runs on each Raspberry Pi. Analyzes the camera streams, detects smoke and pushes alerts to the alert API. Ships with `pyro-camera-api`, a local API to control the cameras. | [pyro-engine](https://github.com/pyronear/pyro-engine) |
 | **Alert API** | Central FastAPI + PostgreSQL service. Stores organizations, cameras, detections and alerts; engines authenticate against it to post detections. | [pyro-api](https://github.com/pyronear/pyro-api) |
-| **Platform** | React web app used to monitor and acknowledge alerts (docker image `pyronear/pyro-platform-react`). | [new-pyro-platform](https://github.com/pyronear/new-pyro-platform) |
+| **Platform** | React web app used to monitor and acknowledge alerts (docker image `pyronear/pyro-platform-react`). | [pyro-platform](https://github.com/pyronear/pyro-platform) |
 | **MediaMTX** | Media server relaying the live camera streams; each engine registers a stream path so streams are viewable from the platform. | [bluenviron/mediamtx](https://github.com/bluenviron/mediamtx) (config managed here) |
 | **OpenVPN** | VPN server; every engine and API server gets a client, so the whole fleet is reachable remotely over the VPN. | [ansible-role-openvpn](https://github.com/pyronear/ansible-role-openvpn) |
 | **Traefik** | Reverse proxy and TLS termination in front of the services on the combined server. | role in this repo |
@@ -30,6 +30,7 @@ The services this repo deploys, and where their code lives:
 |---|---|---|
 | **Temporal API** | Serves the temporal smoke-detection model (docker image `pyronear/temporal-model-api`), used to confirm detections over time. | [temporal-model](https://github.com/pyronear/temporal-model) |
 | **Annotation** | Annotation API + web app to label detection sequences and build training datasets. | [pyro-annotator](https://github.com/pyronear/pyro-annotator) |
+| **CRM** | Twenty CRM for partners, deals and grants, with nightly encrypted backups to S3. | [twentyhq/twenty](https://github.com/twentyhq/twenty) |
 
 ## How it works
 
@@ -81,6 +82,21 @@ What the main targets actually do:
   fresh API token per camera, writes `credentials.json` and `.env`, then
   restarts the docker-compose stack. Also installs the daily-reboot and
   watchdog cron jobs. Run it again to ship an engine update.
+  Temporal validation of alerts runs on the device by default (third image
+  `pyro-temporal-api`, needs pyro-engine 1.0.24 or later); set
+  `temporal_enabled: false` in the sister repo for engines on an older version.
+  Set `crop_refine: true` for a station to re-detect small boxes on a native
+  crop of the camera frame (needs a pyro-engine version with `CROP_REFINE`).
+  Set `native_crops: true` to send a native resolution crop of each box with
+  the alerts (needs a pyro-engine version with `NATIVE_CROPS` and pyro-api
+  1.0.19 or later).
+  Set `temporal_native_frames: true` to score temporal events on the camera
+  frame at its native size (needs a pyro-engine version with
+  `TEMPORAL_NATIVE_FRAMES`; about 270 MB more RAM in `pyro-temporal-api` with
+  4K cameras).
+  Set `camera_shift: true` to send how far each pose moved from its reference
+  image with the alerts (needs a pyro-engine version with `CAMERA_SHIFT` and
+  pyro-api 1.0.20 or later).
 - **`check-engines`** — verifies the engine containers are up and healthy on
   every engine; use it after a deploy or when a site looks silent.
 - **`init-pi-zero`** — sets up a Pi Zero (wifi, static IP, watchdog scripts).
@@ -142,16 +158,121 @@ fix, enables the service on boot, and **reboots** the VM. It requires
 `openvpn_client_password` in the combined host's `host_vars` vault (the same
 value the engines use).
 
+### CRM (Twenty)
+
+```bash
+make install-crm-server                       # traefik + Twenty on the crm_server host
+make backup-crm-server                        # run a backup now (also runs nightly via cron)
+make restore-crm-server BACKUP=latest         # restore from S3 (or BACKUP=<file name>)
+```
+
+The `twenty` role deploys Twenty (server, worker, Postgres, Redis) behind the
+shared traefik, writes the secrets from the vault (see
+`group_vars/template/crm_server/vars.yml`), installs the last-contact trigger and
+schedules `/usr/local/bin/twenty-backup.sh`. Each backup is one gpg-encrypted
+archive (database dump + uploaded files) in the S3 bucket; set the retention as
+a lifecycle rule on the bucket. The DNS record must be "DNS only" in Cloudflare
+(traefik gets its certificate through the TLS challenge).
+
+The restore refuses to overwrite a database that already holds a workspace
+unless `FORCE=1`. Restores only work into the Twenty version that made the
+backup (`twenty_version`), and `twenty_encryption_key` must be the original one.
+To move to a new VM: deploy it with `install-crm-server`, then
+`restore-crm-server BACKUP=latest`, then `install-crm-server` again: the
+hourly last-contact jobs are only scheduled for workspaces that already exist.
+
+### Deploy and test a branch on preprod
+
+To try a PR branch of a service before it is merged, build its docker image(s)
+from that branch and push them to Docker Hub tagged with the branch name, then
+point the target host at that tag and redeploy:
+
+```bash
+make build-push COMPONENT=api      BRANCH=<branch>   # pyro-api          -> pyronear/alert-api:<tag> (amd64)
+make build-push COMPONENT=engine   BRANCH=<branch>   # pyro-engine       -> pyro-engine + pyro-camera-api + pyro-temporal-api :<tag> (amd64+arm64)
+make build-push COMPONENT=platform BRANCH=<branch>   # pyro-platform -> pyronear/pyro-platform-react:<tag> (amd64)
+```
+
+The engine is built for both Raspberry Pis (arm64) and x86 servers (amd64),
+like the pyro-engine CI: one tag holds both images and docker pulls the one
+matching the host. Add `PLATFORMS=` to build for other platforms than the
+default above, for example arm64 only for a faster build when only Pis need it:
+
+```bash
+make build-push COMPONENT=engine BRANCH=<branch> PLATFORMS=linux/arm64
+```
+
+The tag is the branch name without its type prefix, sanitized for docker
+(`feat/my-fix` -> `my-fix`); the script prints it. Tags that could overwrite
+a release (`latest`, `main`, version numbers like `1.0.11`) are refused.
+Unlike the deploy targets, this runs **on the host**: it needs the docker
+daemon (with buildx) and a Docker Hub login with push rights on the
+`pyronear` organization.
+Cross-architecture builds need QEMU/binfmt (Docker Desktop ships it; on bare
+Linux install `qemu-user-static`).
+Building several platforms at once (the engine default) fails with the classic
+`docker` builder driver unless the containerd image store is on ("Multi-platform
+build is not supported for the docker driver"). Run `docker buildx create --use`
+once, or turn on the containerd image store.
+
+To deploy it, set the image tag in the sister repo to the pushed tag:
+`platform_react_docker_version` / `alert_api_docker_version` in
+`inventory/group_vars/envpreprod/vars.yml`, `pyro_engine_docker_tag` in the
+engine's `host_vars` (host-level, `engine_servers` outranks `envpreprod`).
+
+#### Example: deploy the platform branch `feat/my-specific-branch` on preprod
+
+```bash
+# 1. On the host: pass the full branch name, as shown on GitHub.
+#    Pushes pyronear/pyro-platform-react:my-specific-branch
+make build-push COMPONENT=platform BRANCH=feat/my-specific-branch
+
+# 2. In the sister repo, inventory/group_vars/envpreprod/vars.yml:
+#      platform_react_docker_version: my-specific-branch
+
+# 3. In the container: redeploy (compose pulls the tag and recreates)
+make install-platform-react-preprod-server
+```
+
+The API works the same with `COMPONENT=api`, the `alert_server` group and
+`make install-alert-api-preprod-server`. For engines, set
+`pyro_engine_docker_tag` then `make deploy-one-engine SITE=<host>` — note
+this target uses `inventory/hosts_prod`; for a host that only exists in the
+preprod inventory, run the playbook directly:
+`ansible-playbook playbooks/deploy-engines.yml -i inventory/hosts_preprod -l <host>`.
+
+When you push the **same branch again** after new commits, the tag doesn't
+change, so compose keeps the stale local image (it only pulls *missing*
+images). Force the pull before redeploying — engines don't need this, the
+engine role always force-pulls:
+
+```bash
+ansible platform_react_server -i inventory/hosts_preprod -b \
+  -m community.docker.docker_image \
+  -a "name=pyronear/pyro-platform-react:<tag> source=pull force_source=true"
+```
+
+Note for the platform: `/config/app-config.js` served to the browser is
+templated by ansible (`roles/platform_react`), not taken from the image — a
+branch that adds config keys needs them added to the template too, otherwise
+the app falls back to its built-in defaults.
+
 ## Update OS
 
-To update the OS of the raspberry pi, it is imperative to use a Yocto image generated via the [pyro-yocto](https://github.com/pyronear/pyro-yocto) repo.
+Only for stations running [Pyro OS](https://github.com/pyronear/pyro-yocto), the Yocto image.
 
-Follow the steps below:
-1. Create a `bundles` directory at the root of your [sister-repo](https://github.com/pyronear/pi-manager-example.git).
-2. Generate the RAUC bundle from the Yocto image using the [instructions in the pyro-yocto repo](https://github.com/pyronear/pyro-yocto/blob/main/README.md#-system-update).
-3. Then follow the instructions in the [Pyro-yocto documentation](https://github.com/pyronear/pyro-yocto#using-ansible-) to update the OS of the raspberry pi via Ansible.
+1. Build the RAUC bundle: see [OS Update](https://github.com/pyronear/pyro-yocto#-os-update) in pyro-yocto.
+2. Copy it to the `bundles` folder of the sister repo, as `pyronear-bundle-rpi5.raucb`. Do not commit it.
+3. In the container, run:
 
-**Warning** : The `update-os` playbook updates **all** Raspberry Pi present in `engine_servers`.
+   ```bash
+   make update-os SITE=<host>
+   ```
+
+The playbook installs the bundle on the inactive slot, reboots, waits for the
+health check of the station, then checks that it runs on the new slot. If it
+fails after the reboot, the station may still be going back to the old slot by
+itself, which can take about 20 minutes. Then run `sudo rauc status` on it.
 
 ## Adding a new Raspberry Pi
 

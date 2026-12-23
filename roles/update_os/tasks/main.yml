@@ -1,30 +1,42 @@
 ---
-- name: "1. Copy the RAUC bundle to the target (/tmp)"
+# Fails here, before any change, on a host that does not run Pyro OS
+- name: Read the running slot
+  ansible.builtin.command: rauc status --output-format=shell
+  register: update_os_slot_before
+  changed_when: false
+
+- name: Copy the RAUC bundle
   ansible.builtin.copy:
-    # Assumes you have put your .raucb in a 'bundles' directory at the root
-    src: "../../bundles/pyronear-bundle-rpi5.raucb" 
-    dest: "/tmp/pyronear-bundle-rpi5.raucb"
-    mode: '0644'
+    src: "{{ playbook_dir }}/../bundles/pyronear-bundle-rpi5.raucb"
+    dest: /tmp/pyronear-bundle-rpi5.raucb
+    mode: "0644"
 
-- name: "2. Run RAUC installation (Write to the inactive partition)"
+- name: Install the bundle on the inactive slot
   ansible.builtin.command: rauc install /tmp/pyronear-bundle-rpi5.raucb
-  register: rauc_install
+  changed_when: true
 
-- name: "Show RAUC installation logs"
-  ansible.builtin.debug:
-    var: rauc_install.stdout_lines
-
-- name: "3. Reboot the target to boot the new slot"
+- name: Reboot on the new slot
   ansible.builtin.reboot:
-    msg: "Reboot initiated by Ansible to apply the RAUC update"
-    reboot_timeout: 300
-    connect_timeout: 10
-    pre_reboot_delay: 2
 
-- name: "4. Verify RAUC status after reboot"
-  ansible.builtin.command: rauc status
-  register: rauc_status
+# This service only starts once the health check passed (up to 5 minutes)
+- name: Wait for the new boot to be marked good
+  ansible.builtin.command: systemctl is-active rauc-mark-good.service
+  register: update_os_mark_good
+  until: update_os_mark_good.rc == 0
+  retries: 45
+  delay: 10
+  changed_when: false
 
-- name: "Show final status"
-  ansible.builtin.debug:
-    var: rauc_status.stdout_lines
+- name: Read the running slot after the reboot
+  ansible.builtin.command: rauc status --output-format=shell
+  register: update_os_slot_after
+  changed_when: false
+
+- name: Check that the station runs on the new slot
+  ansible.builtin.assert:
+    that: update_os_new and update_os_new != update_os_old
+    fail_msg: "The update did not boot: still on the old slot ({{ update_os_new }})."
+    success_msg: "Update done: {{ update_os_old }} before, {{ update_os_new }} now."
+  vars:
+    update_os_old: "{{ update_os_slot_before.stdout | regex_search('RAUC_SYSTEM_BOOTED_BOOTNAME=.*') }}"
+    update_os_new: "{{ update_os_slot_after.stdout | regex_search('RAUC_SYSTEM_BOOTED_BOOTNAME=.*') }}"

@@ -10,11 +10,13 @@ window.AppConfig = {
   MOVING_AZIMUTH_REFETCH_INTERVAL_SECONDS: 2,
   STABLE_AZIMUTH_REFETCH_INTERVAL_SECONDS: 30,
   ALERTS_PLAYER_INTERVAL_MILLISECONDS: 500,
+  ALERTS_PLAYER_BUFFER_SIZE: 20,
   ALERTS_PLAYER_CONFIDENCE_THRESHOLD: 0.15,
   ALERTS_SOUND_FILE: 'notification-alert.mp3',
   ALERTS_CAMERA_RANGE_KM: 30,
   HISTORY_NB_ALERTS_PER_PAGE: 15,
   IGN_API_KEY: '{{ platform_react_ign_api_key }}',
+  FEATURE_DISPLAY_OTHER_BBOXES: {{ platform_react_feature_display_other_bboxes | lower }},
   USER_GUIDE_URLS: {
       fr: '{{ platform_react_user_guide_urls_fr }}',
       en: '{{ platform_react_user_guide_urls_en }}',
