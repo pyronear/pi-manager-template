@@ -1,6 +1,6 @@
 
 .PHONY: require-container help ansible-up ansible-stop ping check-engines \
-	init-one-engine deploy-one-engine deploy-one-engine-preprod deploy-all-engines down up \
+	init-one-engine init-one-engine-yocto deploy-one-engine deploy-one-engine-preprod deploy-all-engines down up \
 	install-openvpn install-mediamtx update-mediamtx-conf update-reverse-ssh install-annotation-server \
 	install-platform-react-server install-platform-react-preprod-server \
 	install-alert-api-server install-alert-api-preprod-server install-temporal-server \
@@ -37,6 +37,7 @@ help:
 	@echo "  make deploy-all-engines | deploy-one-engine SITE=<host>"
 	@echo "  make deploy-one-engine-preprod SITE=<host>  (deploy-engines.yml against inventory/hosts_preprod)"
 	@echo "  make init-one-engine SITE=<host> | init-pi-zero SITE=<host>"
+	@echo "  make init-one-engine-yocto SITE=<host>      (first setup of a Pi running Pyro OS)"
 	@echo "  make install-openvpn | install-mediamtx | update-mediamtx-conf"
 	@echo "  make install-annotation-server | install-platform-react-server"
 	@echo "  make install-alert-api-server | install-temporal-server"
@@ -82,6 +83,11 @@ check-engines: require-container
 
 init-one-engine: require-container
 	ansible-playbook playbooks/rpi-init.yml -i inventory/hosts_prod $(PREPROD_INV) -l $(SITE),mediamtx_server
+
+# Pi running Pyro OS (Yocto). Same inventories as init-one-engine, so a preprod
+# station also gets the prod VPN.
+init-one-engine-yocto: require-container
+	ansible-playbook playbooks/rpi-init-yocto.yml -i inventory/hosts_prod $(PREPROD_INV) -l $(SITE)
 
 deploy-one-engine: require-container
 	ansible-playbook playbooks/deploy-engines.yml -i inventory/hosts_prod -l $(SITE)
