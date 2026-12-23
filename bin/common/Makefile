@@ -173,4 +173,4 @@ sync-ssh-keys: require-container
 # whole fleet by accident.
 update-os: require-container
 	@if [ -z "$(SITE)" ]; then echo "Usage: make update-os SITE=<host>"; exit 1; fi
-	ansible-playbook playbooks/update-os.yml -i inventory/hosts_prod -l $(SITE)
+	ansible-playbook playbooks/update-os.yml -i inventory/hosts_prod $(PREPROD_INV) -l $(SITE)
