@@ -40,3 +40,9 @@ alert_api_risk_api_url:
 alert_api_risk_api_login:
 alert_api_risk_api_pwd:
 alert_api_risk_refresh_hour_utc: 4
+# Keycloak (optional): accept the access tokens of a realm next to API-issued
+# ones. Issuer: https://<keycloak_host>/realms/<keycloak_realm>. The secret is
+# the one of the realm's pyro-api client (keycloak_pyro_api_client_secret) and is
+# required once the issuer is set. Needs an alert-api image with Keycloak support.
+alert_api_keycloak_issuer:
+alert_api_keycloak_client_secret:
