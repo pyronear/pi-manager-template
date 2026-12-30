@@ -213,11 +213,16 @@ deploy, so if its password is changed in the console, change it in the vault
 too. Lost admin: recreate one with `kc.sh bootstrap-admin user` (see the
 Keycloak docs on recovering the admin account).
 
-The application realm `pyronear` (`keycloak_realm`) is created empty, no client
-and no user, on the first start: Keycloak runs with `--import-realm` and imports
-`/home/keycloak/import/realm-pyronear.json` (from `templates/realm-pyronear.json.j2`), which
-already turns on brute force detection (temporary lockout, `keycloak_bruteforce_*`)
-and the saving of user and admin events (`keycloak_events_expiration_days`).
+The application realm `pyronear-alert-platform` (`keycloak_realm`) is created on
+the first start: Keycloak runs with `--import-realm` and imports
+`/home/keycloak/import/realm-pyronear-alert-platform.json`, rendered from
+`templates/realm-pyronear.json.j2`. That file is pyro-envdev's realm (roles,
+`pyro-api` and `pyro-platform` (`new-pyro-platform` there) clients, scopes, `pyro-theme` login theme, from
+`files/themes`) without its signing keys, users and `pyro-scripts` client, plus
+brute force detection (temporary lockout, `keycloak_bruteforce_*`) and the saving
+of user and admin events (`keycloak_events_expiration_days`). The `pyro-api`
+client secret comes from `keycloak_pyro_api_client_secret` (vault) and the
+platform URLs from `keycloak_platform_url`.
 The import is skipped once the realm exists: changing these values later does not
 update it, do it in the console. The `master` realm is not hardened. Traefik rate
 limits the public login and token endpoints per IP (`keycloak_login_ratelimit_*`),

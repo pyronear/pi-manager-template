@@ -33,6 +33,7 @@ services:
     volumes:
       - {{ keycloak_working_dir }}/logs:/opt/keycloak/data/log
       - {{ keycloak_working_dir }}/import:/opt/keycloak/data/import:ro
+      - {{ keycloak_working_dir }}/themes:/opt/keycloak/themes:ro
     logging: &logging
       # console copy kept short: the long-term log is the rotated file
       driver: json-file

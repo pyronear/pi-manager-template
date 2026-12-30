@@ -5,9 +5,12 @@
       - keycloak_host | default('', true) | length > 0
       - keycloak_db_password | default('', true) | length > 0
       - keycloak_admin_password | default('', true) | length > 0
+      - keycloak_pyro_api_client_secret | default('', true) | length > 0
+      - keycloak_platform_url | default('', true) | length > 0
     fail_msg: >-
-      Missing keycloak configuration. Set keycloak_host, keycloak_db_password
-      and keycloak_admin_password in the sister repo vault before deploying.
+      Missing keycloak configuration. Set keycloak_host, keycloak_platform_url,
+      keycloak_db_password, keycloak_admin_password and
+      keycloak_pyro_api_client_secret in the sister repo before deploying.
     quiet: true
 
 - name: Create the shared web network
@@ -41,6 +44,7 @@
   ansible.builtin.file:
     path: "{{ keycloak_working_dir }}/import"
     state: directory
+    # root-owned: 0755 so that keycloak (uid 1000) can enter it
     mode: "0755"
 
 # Read by `start --import-realm` at startup, only used if the realm does not exist yet
@@ -48,7 +52,20 @@
   ansible.builtin.template:
     src: realm-pyronear.json.j2
     dest: "{{ keycloak_working_dir }}/import/realm-{{ keycloak_realm }}.json"
+    # holds the pyro-api client secret: readable by the keycloak user (uid 1000) only
+    owner: "1000"
+    group: "1000"
+    mode: "0600"
+  no_log: true
+
+# Custom themes (files/themes), mounted read-only on /opt/keycloak/themes
+- name: Copy themes
+  ansible.builtin.copy:
+    src: themes/
+    dest: "{{ keycloak_working_dir }}/themes/"
+    directory_mode: "0755"
     mode: "0644"
+  register: keycloak_themes
 
 - name: Copy docker-compose.yml
   ansible.builtin.template:
@@ -69,6 +86,19 @@
     wait: true
     # first boot creates the schema and the master realm
     wait_timeout: 300
+  register: keycloak_compose
+
+# Keycloak caches themes in production mode: a running container must restart
+# to serve changed theme files (a recreated one already reads them)
+- name: Restart Keycloak to load changed themes
+  community.docker.docker_compose_v2:
+    project_src: "{{ keycloak_working_dir }}"
+    services:
+      - keycloak
+    state: restarted
+    wait: true
+    wait_timeout: 300
+  when: keycloak_themes is changed and keycloak_compose is not changed
 
 # The master realm (admin login) must live on the tunnel URL too: otherwise the
 # admin console loads its login check from https://<keycloak_host>/realms/master,
