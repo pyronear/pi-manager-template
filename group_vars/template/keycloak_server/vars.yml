@@ -1,6 +1,6 @@
 ---
 # Keycloak (role keycloak). Put the secrets in the host's vars.vault.yml in the sister repo.
-keycloak_host: auth.pyronear.org
+keycloak_host: authentication.mydomain.org
 
 # Vault:
 # keycloak_db_password:       # openssl rand -hex 32

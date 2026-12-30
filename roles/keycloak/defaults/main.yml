@@ -4,7 +4,7 @@ keycloak_image: quay.io/keycloak/keycloak
 keycloak_version: 26.8.2
 keycloak_postgres_image: postgres:16
 
-# Public hostname served by the shared traefik (e.g. auth.pyronear.org).
+# Public hostname served by the shared traefik (e.g. authentication.mydomain.org).
 # Only /realms/<realm> and /resources are public, /admin and /realms/master are not.
 keycloak_host:
 
