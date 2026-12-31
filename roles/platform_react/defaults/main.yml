@@ -19,3 +19,9 @@ platform_react_user_guide_urls_fr: 'https://pyronear.notion.site/Guide-d-utilisa
 platform_react_user_guide_urls_en: 'https://pyronear.notion.site/Pyronear-Platform-User-Guide-389425b6366881da906ee38e93524db2'
 platform_react_user_guide_urls_de: 'https://pyronear.notion.site/Pyronear-Plattform-Benutzerhandbuch-389425b63668816abf44e8679fb9dd35'
 platform_react_user_guide_urls_es: 'https://pyronear.notion.site/Gu-a-de-uso-de-la-plataforma-Pyronear-389425b6366881e69fd6f6f1a414814d'
+# Keycloak (optional), for a platform image with Keycloak login. URL of the realm:
+# https://<keycloak_host>/realms/<keycloak_realm>. The redirect URI must be allowed
+# by the realm's client (keycloak_platform_url in the keycloak role).
+platform_react_keycloak_url:
+platform_react_keycloak_client_id: pyro-platform
+platform_react_keycloak_redirect_uri: "https://{{ platform_react_url_frontend }}/"
