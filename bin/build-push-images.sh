@@ -85,14 +85,16 @@ case "$COMPONENT" in
     platform)
         # CI builds the app outside docker; the Dockerfile only copies dist/
         # into nginx. No packageManager field in package.json, so run pnpm
-        # via npx instead of corepack; pnpm 9 matches lockfileVersion 9.0
-        # and, unlike pnpm 10, runs the esbuild postinstall script vite
-        # needs. Run as the host user so node_modules/dist are not
-        # root-owned (the cleanup trap must be able to delete them on
-        # Linux hosts).
+        # via npx instead of corepack; pnpm 10 like the pyro-platform CI
+        # (pnpm 9 rejects its pnpm-workspace.yaml, which allows the esbuild
+        # postinstall script vite needs). Run as the host user so
+        # node_modules/dist are not root-owned (the cleanup trap must be
+        # able to delete them on Linux hosts). node_modules stays in memory:
+        # writing it to the shared folder takes minutes on Docker Desktop.
         docker run --rm --pull=always --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$SRC_DIR":/app -w /app node:24.22.1 \
-            sh -c "npx -y pnpm@9 install --frozen-lockfile && npx -y pnpm@9 build"
+            -v "$SRC_DIR":/app --tmpfs /app/node_modules:exec,mode=1777 \
+            -w /app node:24.22.1 \
+            sh -c "npx -y pnpm@10 install --frozen-lockfile && npx -y pnpm@10 build"
         docker buildx build --platform "$PLATFORMS" \
             -t "pyronear/pyro-platform-react:${TAG}" --push .
         ;;
