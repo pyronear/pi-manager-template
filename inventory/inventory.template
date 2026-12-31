@@ -28,5 +28,8 @@ all:
     crm_server:
       hosts:
 
+    keycloak_server:
+      hosts:
+
     pi_zero:
       hosts:

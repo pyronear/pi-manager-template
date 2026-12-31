@@ -17,6 +17,11 @@ window.AppConfig = {
   HISTORY_NB_ALERTS_PER_PAGE: 15,
   IGN_API_KEY: '{{ platform_react_ign_api_key }}',
   FEATURE_DISPLAY_OTHER_BBOXES: {{ platform_react_feature_display_other_bboxes | lower }},
+{% if platform_react_keycloak_url %}
+  KEYCLOAK_URL: '{{ platform_react_keycloak_url }}',
+  KEYCLOAK_CLIENT_ID: '{{ platform_react_keycloak_client_id }}',
+  KEYCLOAK_REDIRECT_URI: '{{ platform_react_keycloak_redirect_uri }}',
+{% endif %}
   USER_GUIDE_URLS: {
       fr: '{{ platform_react_user_guide_urls_fr }}',
       en: '{{ platform_react_user_guide_urls_en }}',

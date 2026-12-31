@@ -102,6 +102,10 @@ services:
 {% if alert_api_telegram_token %}
       - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
 {% endif %}
+{% if alert_api_keycloak_issuer %}
+      - KEYCLOAK_ISSUER=${KEYCLOAK_ISSUER}
+      - KEYCLOAK_CLIENT_SECRET=${KEYCLOAK_CLIENT_SECRET}
+{% endif %}
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.backend.rule=Host(`{{ alert_api_proxy_url }}`)"

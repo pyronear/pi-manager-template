@@ -1,0 +1,10 @@
+# copytruncate: Keycloak keeps the bind-mounted log file open
+{{ keycloak_working_dir }}/logs/*.log {
+    daily
+    rotate {{ keycloak_log_retention_days }}
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

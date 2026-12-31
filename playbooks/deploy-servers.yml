@@ -16,7 +16,7 @@
     - check_vars
 
 - name: Upgrade, install git and docker
-  hosts: alert_server:platform_react_server:openvpn:mediamtx_server:temporal_server:crm_server
+  hosts: alert_server:platform_react_server:openvpn:mediamtx_server:temporal_server:crm_server:keycloak_server
   become: true
   roles:
     - common
@@ -116,5 +116,17 @@
       tags:
         - app
     - role: twenty
+      tags:
+        - app
+
+- name: Deploy Keycloak
+  hosts: keycloak_server
+  become: true
+  roles:
+    # tagged 'app' too: an app-only deploy must never end up without the proxy
+    - role: traefik
+      tags:
+        - app
+    - role: keycloak
       tags:
         - app
